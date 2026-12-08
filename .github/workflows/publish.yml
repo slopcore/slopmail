@@ -29,7 +29,7 @@ jobs:
     steps:
       # The tip of main (not the pushed sha), with history and tags, so a queued run sees earlier releases.
       # Actions are pinned to commit hashes (a tag can be moved); Dependabot keeps them current.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0
