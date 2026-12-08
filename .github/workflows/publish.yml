@@ -53,7 +53,21 @@ jobs:
         run: |
           next=$(node scripts/release/next-version.mjs)
           echo "next=$next" >> "$GITHUB_OUTPUT"
-          if [ -n "$next" ]; then echo "Releasing $next" >> "$GITHUB_STEP_SUMMARY"; else echo "No release: no feat/fix commits since the last tag." >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -n "$next" ]; then
+            echo "Releasing $next" >> "$GITHUB_STEP_SUMMARY"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A release that was tagged but whose npm publish failed gets published again here.
+          current=$(node -p 'require("./packages/cli/package.json").version')
+          if out=$(npm view "slopmail@$current" version 2>&1); then
+            echo "No release: no feat/fix commits since the last tag." >> "$GITHUB_STEP_SUMMARY"
+          elif grep -q E404 <<<"$out"; then
+            echo "Publishing $current again: it's tagged but not on npm." >> "$GITHUB_STEP_SUMMARY"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$out"; exit 1
+          fi
 
       - name: Commit and tag the release
         if: steps.version.outputs.next != ''
@@ -71,9 +85,9 @@ jobs:
       # Builds web, worker, scheduler, the OTA payload and npm-shrinkwrap.json. This has to be its own step:
       # .npmrc sets ignore-scripts, which also stops npm publish from running prepublishOnly.
       - name: Build
-        if: steps.version.outputs.next != ''
+        if: steps.version.outputs.publish == 'true'
         run: npm run build -w packages/cli
 
       - name: Publish
-        if: steps.version.outputs.next != ''
+        if: steps.version.outputs.publish == 'true'
         run: npm publish -w packages/cli --access public
