@@ -46,7 +46,7 @@
     "esbuild": "^0.28.2",
     "hash-wasm": "^4.13.0",
     "mime-types": "^3.0.2",
-    "postal-mime": "^2.0.0",
+    "postal-mime": "^4.2.1",
     "typescript": "^7.0.2",
     "vitest": "^4.1.0"
   }
