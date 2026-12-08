@@ -1,0 +1,305 @@
+/*
+ * Global layout and control rules. Follows Chrome's Modern Web Guidance (responsive-design, css-layout,
+ * form-factor-adaptation, respect-os-text-scale, typography, dialog):
+ * - the root font size is never set, so `rem` follows browser zoom and the OS text size (<meta name="text-scale">);
+ * - controls meet 24px targets everywhere and 44px on touch screens;
+ * - fluid type uses clamp() with a rem part and max <= 2.5x min;
+ * - safe-area insets keep content clear of notches and home indicators (viewport-fit=cover);
+ * - components adapt to their container (container queries); media queries are for page layout and input type.
+ */
+@font-face {
+  font-family: "Press Start 2P";
+  src: url("../assets/fonts/PressStart2P-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  --target-size: 24px;
+  --space: clamp(0.75rem, 0.6rem + 0.75vw, 1.25rem);
+  --radius: 0;
+  /* slopcore look: pixel font for controls and headings, monospace for everything else */
+  --font-pixel: "Press Start 2P", ui-monospace, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --pixel-size: 0.625rem;
+  /* CRT scanlines, behind the text of chrome only (never over text or email content) */
+  --scanlines: repeating-linear-gradient(to bottom, var(--scan) 0 1px, transparent 1px 4px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}
+
+html {
+  /* No rubber-banding or pull-to-refresh. Scrolling areas inside the app set this too. */
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: radial-gradient(ellipse 70% 45% at 50% 0%, var(--bloom), transparent) fixed no-repeat var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.5;
+  text-wrap: balance;
+}
+h1,
+h2 {
+  font-family: var(--font-pixel);
+  font-weight: normal;
+  letter-spacing: 0.02em;
+  text-shadow: 2px 2px 0 var(--heading-shadow);
+}
+h1 {
+  font-size: clamp(1rem, 0.9rem + 0.5vw, 1.35rem);
+}
+h2 {
+  font-size: clamp(0.8rem, 0.75rem + 0.25vw, 0.95rem);
+}
+p,
+li {
+  text-wrap: pretty;
+}
+
+a {
+  color: var(--accent-2);
+}
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+img,
+video {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- Controls ---------------------------------------------------------- */
+
+:where(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+:where(button, select, [role="button"], input:not([type="checkbox"], [type="radio"], [type="hidden"])) {
+  min-block-size: var(--target-size);
+}
+:where(button, [role="button"]) {
+  min-inline-size: var(--target-size);
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--scanlines), var(--surface);
+  box-shadow: 3px 3px 0 var(--shadow);
+  font-family: var(--font-pixel);
+  font-size: var(--pixel-size);
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  /* wrap between words only: a pixel-font label broken mid-word is unreadable */
+  overflow-wrap: normal;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    translate 0.08s steps(2),
+    box-shadow 0.08s steps(2);
+}
+:where(button:not(:disabled)):hover {
+  translate: -1px -1px;
+  box-shadow: 4px 4px 0 var(--shadow);
+  border-color: var(--accent);
+}
+:where(button:not(:disabled)):active {
+  translate: 2px 2px;
+  box-shadow: 1px 1px 0 var(--shadow);
+}
+/* The main action on a screen (Compose, Send, Reply): a filled magenta button. */
+:where(.primary) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+:where(.primary:not(:disabled)):hover {
+  border-color: var(--edge);
+}
+/* Destructive actions */
+:where(.danger) {
+  color: var(--danger);
+}
+:where(button):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="color"], [type="hidden"]), select, textarea) {
+  padding: 0.25rem 0.5rem;
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  max-inline-size: 100%;
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="color"], [type="hidden"]), select, textarea):focus {
+  border-color: var(--edge);
+}
+/* iOS Safari zooms the page when a focused field's text is under 16px. */
+@media (pointer: coarse) {
+  :where(input, select, textarea) {
+    font-size: max(1rem, 1em);
+  }
+}
+:where(input[type="checkbox"], input[type="radio"]) {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+/* Labels wrapping a checkbox are the touch target. */
+:where(label:has(> input[type="checkbox"], > input[type="radio"])) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: var(--target-size);
+  cursor: pointer;
+}
+/* Link styled as a button (toolbars). */
+.btn-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--target-size);
+  padding: 0.5rem 0.75rem;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  font-family: var(--font-pixel);
+  font-size: var(--pixel-size);
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+/* Secondary actions: no box until hovered, so the boxed and filled buttons stand out. */
+.quiet {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+.quiet:not(:disabled):hover,
+.btn-link:hover {
+  translate: none;
+  box-shadow: none;
+  border-color: transparent;
+  background: var(--surface-2);
+}
+.btn-link.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+.btn-link.primary:hover {
+  background: var(--accent);
+  border-color: var(--edge);
+}
+:where(input[type="range"]) {
+  accent-color: var(--accent);
+}
+/* An action shown as its icon. Always give it an aria-label and a matching title. */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-block-size: max(2.25rem, var(--target-size));
+  min-inline-size: max(2.25rem, var(--target-size));
+  padding: 0;
+}
+.icon-btn .nav-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+input[type="file"]::file-selector-button {
+  margin-inline-end: 0.75rem;
+  padding: 0.375rem 0.625rem;
+  border: 2px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font-family: var(--font-pixel);
+  font-size: var(--pixel-size);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+/* ---- Dialogs ----------------------------------------------------------- */
+
+dialog {
+  background: var(--bg);
+  color: var(--text);
+  border: 3px solid var(--edge);
+  border-radius: var(--radius);
+  box-shadow: 6px 6px 0 var(--shadow);
+  padding: var(--space);
+  max-inline-size: min(32rem, 100% - 2rem);
+  max-block-size: calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom));
+  overflow: auto;
+}
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* ---- Utilities --------------------------------------------------------- */
+
+/* Pixel-font label: nav links, chips, section labels. */
+.pixel {
+  font-family: var(--font-pixel);
+  font-size: var(--pixel-size);
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+/* App chrome (top bar, nav): scanlines in dark mode, painted behind the text. */
+.chrome {
+  background-image: var(--scanlines);
+}
+
+.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

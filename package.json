@@ -1,0 +1,10 @@
+{
+  "name": "slopmail-monorepo",
+  "private": true,
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "build": "npm run build -w packages/cli",
+    "dev": "node scripts/dev.mjs",
+    "test": "npm test -w packages/worker && npm test -w packages/web && npm test -w packages/scheduler && npm test -w packages/cli && node --test 'scripts/release/*.test.mjs'"
+  }
+}

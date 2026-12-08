@@ -1,0 +1,42 @@
+# Tests every pull request, including Dependabot's dependency updates, before anything reaches main.
+# Same pinned actions and npm as publish.yml; read-only, no secrets.
+name: Test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm install -g npm@11.12.1
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: |
+          for p in worker web scheduler cli; do npm run typecheck -w "packages/$p"; done
+
+      - run: npm test
+
+      # The full release build (web, worker, scheduler, OTA payload, npm-shrinkwrap.json) and the checks
+      # on what it packs, so a dependency update that breaks publishing fails here instead of on main.
+      - name: Build and check the package
+        run: |
+          npm run build -w packages/cli
+          SLOPMAIL_BUILD_TEST=1 npm test -w packages/cli -- test/build.test.ts test/pack.test.ts

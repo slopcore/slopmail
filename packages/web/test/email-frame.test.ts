@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import EmailFrame from "../src/components/EmailFrame.vue";
+import { imageAllowed } from "../src/mail/imageAllow";
+
+const ep = vi.hoisted(() => ({ imageAllowList: vi.fn(), allowImages: vi.fn(), removeImageAllowed: vi.fn() }));
+vi.mock("../src/api/endpoints", () => ep);
+
+describe("EmailFrame", () => {
+  it("sandboxes the iframe without scripts, with a locked-down CSP", () => {
+    const w = mount(EmailFrame, { props: { html: "<p>hi</p>", remoteCount: 0 } });
+    const f = w.get("iframe");
+    expect(f.attributes("sandbox")).toBe("allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+    expect(f.attributes("title")).toBe("Email content");
+    expect(f.attributes("srcdoc")).toContain("default-src 'none'");
+    expect(w.find("button").exists()).toBe(false);
+  });
+
+  it("offers to load remote images and relaxes img-src only after the click", async () => {
+    const w = mount(EmailFrame, {
+      props: { html: '<img data-sm-src="https://x.test/a.png">', remoteCount: 2 },
+    });
+    expect(w.get("iframe").attributes("srcdoc")).not.toContain("img-src data: https:");
+    const b = w.get("button");
+    expect(b.text()).toBe("Load 2 images");
+    await b.trigger("click");
+    expect(w.get("iframe").attributes("srcdoc")).toContain("img-src data: https:");
+    expect(w.find("button").exists()).toBe(false);
+  });
+});
+
+describe("EmailFrame, always loading a sender's images", () => {
+  const props = { html: '<img data-sm-src="https://x.test/a.png">', remoteCount: 1 };
+  const loads = (w: ReturnType<typeof mount>) => w.get("iframe").attributes("srcdoc")!.includes("img-src data: https:");
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    imageAllowed.value = [];
+    ep.imageAllowList.mockResolvedValue({ addresses: [] });
+    ep.allowImages.mockResolvedValue({ ok: true });
+  });
+
+  it("loads straight away for a listed sender", async () => {
+    ep.imageAllowList.mockResolvedValue({ addresses: [{ address: "a@b.test", createdAt: 1 }] });
+    const w = mount(EmailFrame, { props: { ...props, sender: "a@b.test" } });
+    await flushPromises();
+    expect(loads(w)).toBe(true);
+    expect(w.find("button").exists()).toBe(false);
+  });
+
+  it("saves the sender and loads when asked to always", async () => {
+    const w = mount(EmailFrame, { props: { ...props, sender: "a@b.test" } });
+    await flushPromises();
+    await w.findAll("button")[1]!.trigger("click");
+    await flushPromises();
+    expect(ep.allowImages).toHaveBeenCalledWith("a@b.test");
+    expect(loads(w)).toBe(true);
+  });
+
+  it("neither offers nor honours it without a trusted sender", async () => {
+    imageAllowed.value = ["a@b.test"];
+    const w = mount(EmailFrame, { props: { ...props, sender: null } });
+    await flushPromises();
+    expect(loads(w)).toBe(false);
+    expect(w.findAll("button")).toHaveLength(1);
+  });
+
+  it("stays blocked and says so if saving fails", async () => {
+    ep.allowImages.mockRejectedValue(new Error("offline"));
+    const w = mount(EmailFrame, { props: { ...props, sender: "a@b.test" } });
+    await flushPromises();
+    await w.findAll("button")[1]!.trigger("click");
+    await flushPromises();
+    expect(loads(w)).toBe(false);
+    expect(w.get('[role="alert"]').text()).toBe("Couldn't save that.");
+  });
+});

@@ -1,0 +1,12 @@
+node_modules
+.wrangler
+dist
+packages/web/e2e/.state
+packages/web/e2e/test-results
+packages/web/e2e/playwright-report
+test-results
+playwright-report
+.agents
+packages/cli/npm-shrinkwrap.json
+.superpowers/
+.claude/worktrees/

@@ -1,0 +1,37 @@
+/*
+ * Colour tokens: slopcore's night palette for dark, a "daylight" lilac version for light with the neons darkened
+ * enough to read on white. Values from docs/superpowers/specs/2026-12-08-slopcore-theme-design.md; contrast is
+ * checked by test/tokens.test.ts.
+ */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f7f2ff, #0c0a12);
+  --surface: light-dark(#ffffff, #171327);
+  --surface-2: light-dark(#efe6ff, #1f1936);
+  --text: light-dark(#1b1230, #efe6ff);
+  --text-muted: light-dark(#5e4f80, #b0a0d0);
+  /* hairlines between rows and panels */
+  --border: light-dark(#dccff5, #2e2550);
+  /* strong pixel borders: buttons, cards, dialogs */
+  --edge: light-dark(#7c4ddb, #a06bff);
+  --accent: light-dark(#b5179e, #ff4df0);
+  --accent-2: light-dark(#006b80, #35e8ff);
+  --on-accent: light-dark(#ffffff, #12001a);
+  --shadow: light-dark(rgb(124 77 219 / 0.28), rgb(160 107 255 / 0.32));
+  --danger: light-dark(#c0213f, #ff6b8b);
+  /* sender avatars: an initial in --on-accent on one of these, or a logo on --logo-bg (logos assume white) */
+  --avatar-1: light-dark(#b5179e, #ff4df0);
+  --avatar-2: light-dark(#006b80, #35e8ff);
+  --avatar-3: light-dark(#6a3cc4, #a06bff);
+  --avatar-4: light-dark(#1f6f3f, #5ee08f);
+  --avatar-5: light-dark(#8a5300, #ffc14d);
+  --avatar-6: light-dark(#2b4fc0, #7fa2ff);
+  --logo-bg: #ffffff;
+  --focus: light-dark(#006b80, #35e8ff);
+  /* scanline colour: none in light (they look dirty on pale backgrounds), CRT lines in dark */
+  --scan: light-dark(transparent, rgb(0 0 0 / 0.22));
+  /* faint phosphor bloom behind the page */
+  --bloom: light-dark(rgb(160 107 255 / 0.1), rgb(160 107 255 / 0.16));
+  /* heading glow: a soft magenta offset in light, full neon in dark */
+  --heading-shadow: light-dark(rgb(181 23 158 / 0.3), #ff4df0);
+}

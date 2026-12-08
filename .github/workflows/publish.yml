@@ -1,0 +1,79 @@
+# Every push to main runs the tests, then releases automatically when the commits since the last
+# v* tag call for it (scripts/release/next-version.mjs):
+#   feat → minor · fix/perf/refactor or a non-conventional message → patch
+#   "type!:" / "BREAKING CHANGE:" → major (minor while 0.x) · docs/test/ci/chore/style/build → no release
+# A release bumps packages/cli/package.json, commits "release: X.Y.Z", tags vX.Y.Z, pushes both and
+# publishes to npm. Pushes made with GITHUB_TOKEN don't start workflows, so this doesn't loop.
+#
+# Auth is npm trusted publishing (OIDC), configured on npmjs.com for slopcore/slopmail and this file's
+# name: keep it called publish.yml.
+name: Publish to npm
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # push the release commit and tag
+  id-token: write # npm trusted publishing
+
+# One at a time, never cancelled: a queued run releases whatever the earlier one left.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      # The tip of main (not the pushed sha), with history and tags, so a queued run sees earlier releases.
+      # Actions are pinned to commit hashes (a tag can be moved); Dependabot keeps them current.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or later; min-release-age in .npmrc needs a recent 11.x too.
+      # Pinned rather than @latest so a hijacked npm release can't reach the publish job.
+      - run: npm install -g npm@11.12.1
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: Work out the next version
+        id: version
+        run: |
+          next=$(node scripts/release/next-version.mjs)
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+          if [ -n "$next" ]; then echo "Releasing $next" >> "$GITHUB_STEP_SUMMARY"; else echo "No release: no feat/fix commits since the last tag." >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Commit and tag the release
+        if: steps.version.outputs.next != ''
+        env:
+          NEXT: ${{ steps.version.outputs.next }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm version "$NEXT" -w packages/cli --no-git-tag-version
+          git add packages/cli/package.json package-lock.json
+          git commit -m "release: $NEXT"
+          git tag "v$NEXT"
+          git push origin HEAD:main "v$NEXT"
+
+      # Builds web, worker, scheduler, the OTA payload and npm-shrinkwrap.json. This has to be its own step:
+      # .npmrc sets ignore-scripts, which also stops npm publish from running prepublishOnly.
+      - name: Build
+        if: steps.version.outputs.next != ''
+        run: npm run build -w packages/cli
+
+      - name: Publish
+        if: steps.version.outputs.next != ''
+        run: npm publish -w packages/cli --access public

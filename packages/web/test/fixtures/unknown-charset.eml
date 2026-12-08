@@ -1,0 +1,8 @@
+From: Alice <alice@example.com>
+To: me@slop.test
+Subject: charset
+Date: Sat, 05 Dec 2026 10:00:00 +0000
+MIME-Version: 1.0
+Content-Type: text/plain; charset=x-totally-unknown
+
+Hello unknown charset

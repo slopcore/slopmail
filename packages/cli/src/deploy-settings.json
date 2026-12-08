@@ -1,0 +1,35 @@
+{
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*"
+    ]
+  },
+  "scheduler": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
+  "bindings": [
+    {
+      "type": "ai",
+      "name": "AI"
+    }
+  ],
+  "durable_objects": [
+    {
+      "name": "MAILBOX_HUB",
+      "class_name": "MailboxHub"
+    }
+  ],
+  "do_migrations": {
+    "new_tag": "v1",
+    "new_sqlite_classes": [
+      "MailboxHub"
+    ]
+  }
+}

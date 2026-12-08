@@ -1,0 +1,185 @@
+/* slopmail service worker: plain JS, no imports. */
+const VERSION = "__SW_VERSION__"; // replaced at build time by the sw-assets Vite plugin
+const CACHE = "slopmail-shell-" + VERSION;
+
+function cacheable(res, allowHtml) {
+  if (!res || res.status !== 200 || res.redirected) return false;
+  if (res.headers.has("Set-Cookie")) return false;
+  const ct = (res.headers.get && res.headers.get("content-type")) || "";
+  return allowHtml || !/text\/html/i.test(ct);
+}
+
+async function precache(cache, url) {
+  try {
+    const res = await fetch(url, { cache: "reload" });
+    if (cacheable(res, url === "/")) await cache.put(url, res.clone());
+  } catch {
+    // best effort
+  }
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const cache = await caches.open(CACHE);
+        let urls = [];
+        try {
+          const res = await fetch("/sw-assets.json", { cache: "no-store" });
+          if (res.ok) urls = (await res.json()).urls || [];
+        } catch {
+          // dev or offline: minimal shell only
+        }
+        await Promise.all([...new Set(["/", "/manifest.webmanifest", "/logo.svg", ...urls])].map((u) => precache(cache, u)));
+      } catch {
+        // cache failures must never block installation (push depends on it)
+      }
+      if (self.skipWaiting) self.skipWaiting();
+    })(),
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      try {
+        await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+      } catch {
+        // never block activation
+      }
+      if (self.clients && self.clients.claim) await self.clients.claim();
+    })(),
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return; // never cached, passed through
+
+  if (req.mode === "navigate") {
+    event.respondWith(
+      (async () => {
+        try {
+          return await fetch(req);
+        } catch {
+          const cached = await caches.match("/");
+          return cached || Response.error();
+        }
+      })(),
+    );
+    return;
+  }
+
+  if (url.pathname.startsWith("/assets/")) {
+    event.respondWith(
+      (async () => {
+        const hit = await caches.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (cacheable(res, false)) {
+          const cache = await caches.open(CACHE);
+          await cache.put(req, res.clone());
+        }
+        return res;
+      })(),
+    );
+  }
+});
+
+/** { items, unread, threading }; unread is null when unknown (offline, signed out, older Worker). */
+async function latest() {
+  try {
+    const res = await fetch("/api/notifications/latest", { credentials: "include" });
+    if (!res.ok) return { items: [], unread: null, threading: true };
+    const body = await res.json();
+    return {
+      items: Array.isArray(body.items) ? body.items : [],
+      unread: typeof body.unread === "number" ? body.unread : null,
+      threading: typeof body.threading === "boolean" ? body.threading : true,
+    };
+  } catch {
+    return { items: [], unread: null, threading: true };
+  }
+}
+
+/** App icon badge (Badging API: Chrome/Edge desktop, Safari web apps, iOS 16.4+ Home Screen apps). */
+async function setBadge(n) {
+  const nav = self.navigator;
+  if (!nav || typeof nav.setAppBadge !== "function") return;
+  try {
+    if (n > 0) await nav.setAppBadge(n);
+    else if (typeof nav.clearAppBadge === "function") await nav.clearAppBadge();
+    else await nav.setAppBadge(0);
+  } catch {
+    // no permission or not installed
+  }
+}
+
+// Monochrome status-bar icon for Android (otherwise Chrome shows its own).
+const BADGE_ICON = "/icons/badge-96.png";
+
+async function notify(title, options) {
+  try {
+    await self.registration.showNotification(title, options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function showLatest() {
+  const got = await latest();
+  if (got.unread !== null) await setBadge(got.unread);
+  const items = got.items.slice(0, 3);
+  let shown = 0;
+  for (const it of items) {
+    const url = got.threading
+      ? (it.threadId ? "/thread/" + encodeURIComponent(it.threadId) : "/")
+      : (it.id ? "/message/" + encodeURIComponent(it.id) : "/");
+    const tag = got.threading ? (it.threadId || it.id) : it.id;
+    const ok = await notify(it.fromName || it.fromAddr || "New mail", {
+      body: it.subject || "",
+      tag,
+      icon: "/icons/icon-192.png",
+      badge: BADGE_ICON,
+      data: { url },
+    });
+    if (ok) shown++;
+  }
+  if (shown === 0) await notify("New mail", { tag: "new-mail", icon: "/icons/icon-192.png", badge: BADGE_ICON, data: { url: "/" } });
+}
+
+self.addEventListener("push", (event) => {
+  event.waitUntil(showLatest());
+});
+
+function safeUrl(u) {
+  return typeof u === "string" && u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/\\") ? u : "/";
+}
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = safeUrl(event.notification.data && event.notification.data.url);
+  event.waitUntil(
+    (async () => {
+      try {
+        const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (const c of all) {
+          if ("focus" in c) {
+            await c.focus();
+            // Not client.navigate(): that reloads the page, bypassing the router's leave guard and losing a draft.
+            c.postMessage({ type: "navigate", url });
+            return;
+          }
+        }
+      } catch {
+        // fall through to openWindow
+      }
+      await self.clients.openWindow(url);
+    })(),
+  );
+});

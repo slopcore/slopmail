@@ -1,0 +1,177 @@
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const fixtures = resolve(dirname(fileURLToPath(import.meta.url)), "fixtures");
+const PNG_1x1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+async function deliver(file: string) {
+  // Wrangler's local email handler endpoint (wrangler 4.x): /cdn-cgi/local/email
+  const r = await fetch("http://localhost:8787/cdn-cgi/local/email?from=a%40b.example&to=me%40example.test", {
+    method: "POST",
+    body: readFileSync(resolve(fixtures, file)),
+  });
+  expect(r.status, await r.clone().text()).toBeLessThan(300);
+}
+
+async function addPasskeyAuthenticator(context: BrowserContext, page: Page) {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true },
+  });
+}
+
+test.describe.serial("slopmail in a real browser", () => {
+  let context: BrowserContext;
+  let page: Page;
+  const requests: string[] = [];
+  const dialogs: string[] = [];
+  const failures: string[] = [];
+  const networkHits: string[] = [];
+
+  test.beforeAll(async ({ browser }) => {
+    context = await browser.newContext();
+    page = await context.newPage();
+    page.on("request", (r) => requests.push(r.url()));
+    page.on("requestfailed", (r) => failures.push(`${r.url()} ${r.failure()?.errorText}`));
+    page.on("dialog", async (d) => {
+      dialogs.push(d.message());
+      await d.dismiss();
+    });
+    await addPasskeyAuthenticator(context, page);
+  });
+  test.afterEach(() => {
+    expect(dialogs, "no dialog may ever appear").toEqual([]);
+  });
+  test.afterAll(async () => context.close());
+
+  test("enroll creates a passkey and lands in the inbox", async () => {
+    await page.goto(`/enroll#${process.env.E2E_ENROLL_TOKEN}`);
+    await page.getByRole("button", { name: "Create passkey" }).click();
+    await expect(page).toHaveURL(/\/view\/inbox$/);
+  });
+
+  test("login with passkey returns to the requested page", async () => {
+    await context.clearCookies();
+    await page.goto("/thread/x");
+    await expect(page).toHaveURL(/\/login\?next=(%2F|\/)thread(%2F|\/)x$/);
+    await page.getByRole("button", { name: "Sign in with passkey" }).click();
+    await expect(page).toHaveURL(/\/thread\/x$/);
+  });
+
+  test("delivered mail shows in the inbox and opens", async () => {
+    await deliver("plain.eml");
+    await page.goto("/view/inbox");
+    await page.reload();
+    await page.getByText("hello", { exact: true }).first().click();
+    await expect(page.frameLocator('iframe[title="Email content"]').getByText("Hi there")).toBeVisible();
+  });
+
+  test("hostile email is neutralised and remote images are opt-in", async () => {
+    await context.route(/^https?:\/\/(?!localhost)/, (route) => {
+      networkHits.push(route.request().url());
+      if (route.request().url().includes("canary-control.example")) return route.fulfill({ status: 204 });
+      return route.fulfill({ status: 200, contentType: "image/png", body: PNG_1x1 });
+    });
+    await deliver("hostile.eml");
+    await page.goto("/view/inbox");
+    await page.reload();
+    await page.getByText("hostile", { exact: true }).first().click();
+
+    const frame = page.frameLocator('iframe[title="Email content"]');
+    await expect(frame.getByRole("link", { name: "ok" })).toBeVisible();
+    const loadBtn = page.getByRole("button", { name: "Load 4 images" });
+    await expect(loadBtn).toBeVisible();
+    // The frame is sandboxed, so settle on the app's own network going quiet rather than sleeping.
+    await page.waitForLoadState("networkidle");
+
+    const external = () => requests.filter((u) => new URL(u).hostname !== "localhost");
+    // Chromium still reports attempts the iframe CSP refused (errorText "csp"); none may reach the network.
+    expect(networkHits, "no external request reached the network before opt-in").toEqual([]);
+    for (const u of external()) expect(failures, `${u} must be CSP-blocked`).toContain(`${u} csp`);
+    expect(failures.filter((f) => f.endsWith(" csp")).length, "CSP probe must observe a blocked attempt").toBeGreaterThan(0);
+
+    // Sanitised DOM: nothing executable, nothing that can navigate or submit.
+    for (const sel of ["script", "iframe", "form", "link", "input", "object", "embed", "body meta", "body base", "[http-equiv=refresh]", "base[href]"]) {
+      await expect(frame.locator(sel), `<${sel}> must not survive`).toHaveCount(0);
+    }
+    // The document head legitimately holds the app's own meta (charset/CSP/color-scheme) and <base target>.
+    await expect(frame.locator('meta[http-equiv="Content-Security-Policy" i]')).toHaveCount(1);
+    await expect(frame.locator("meta[http-equiv]")).toHaveCount(1); // no refresh or any other http-equiv
+    await expect(frame.locator("base")).toHaveCount(1);
+    await expect(frame.locator('[href^="javascript:" i]')).toHaveCount(0);
+    await expect(frame.locator("[onerror], [onload], [onclick]")).toHaveCount(0);
+    // Poke the neutered javascript: link; with scripts off and href stripped nothing may happen.
+    const jslink = frame.locator("#jslink");
+    await expect(jslink).toHaveCount(1);
+    await expect(jslink).not.toHaveAttribute("href", /./);
+    await jslink.click();
+
+    await loadBtn.click();
+    // The fixture's <img> carries both src (tracker.example) and srcset (t/1x.png); Chromium picks srcset.
+    const allowed = ["https://evil/b.png", "https://evil/bg.png", "https://evil/bg2.png", "https://t/1x.png"];
+    await expect.poll(() => [...new Set(networkHits)].sort()).toEqual(allowed);
+    await page.waitForLoadState("networkidle");
+    expect([...new Set(networkHits)].sort(), "exactly the opted-in images reached the network").toEqual(allowed);
+    expect(requests.filter((u) => u.includes("canary.example")), "canary payloads never executed").toEqual([]);
+
+    // Positive control on a CSP-free about:blank page (the app page's own CSP, script-src 'self', would refuse
+    // inline scripts in an injected srcdoc frame, so it cannot serve as a control). Same listeners as `page`.
+    const ctl = await context.newPage();
+    const ctlRequests: string[] = [];
+    const ctlFailures: string[] = [];
+    ctl.on("request", (r) => ctlRequests.push(r.url()));
+    ctl.on("requestfailed", (r) => ctlFailures.push(`${r.url()} ${r.failure()?.errorText}`));
+    await ctl.goto("about:blank");
+    const inject = (srcdoc: string) =>
+      ctl.evaluate((doc) => {
+        const f = document.createElement("iframe");
+        f.setAttribute("sandbox", "allow-scripts");
+        f.srcdoc = doc;
+        document.body.append(f);
+      }, srcdoc);
+    const script = (path: string) => `<script>fetch("https://canary-control.example/${path}").catch(()=>{})</script>`;
+
+    await inject(script("open"));
+    await expect.poll(() => ctlRequests.includes("https://canary-control.example/open")).toBe(true);
+    await expect.poll(() => networkHits.includes("https://canary-control.example/open")).toBe(true);
+
+    // Frame CSP that allows the script but forbids fetch (connect-src 'none'): observe what Chromium reports.
+    const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">`;
+    await inject(csp + script("csp"));
+    // Observed in Chromium: a fetch refused by connect-src emits NO request or requestfailed event (unlike
+    // CSP-blocked <img> loads, which show up as requestfailed "csp"), and never reaches the network. So
+    // "no canary event" alone cannot prove which layer stopped a payload: the canary assertions rely on the
+    // DOM assertions + sanitizer unit tests for per-layer evidence, and the no-CSP control above proves that
+    // frame-originated fetches would be observable.
+    await ctl.waitForLoadState("networkidle");
+    await ctl.evaluate(() => new Promise((r) => setTimeout(r, 500))); // let the blocked fetch settle
+    expect(ctlRequests.filter((u) => u.endsWith("/csp"))).toEqual([]);
+    expect(ctlFailures.filter((f) => f.includes("canary-control.example/csp"))).toEqual([]);
+    expect(networkHits).not.toContain("https://canary-control.example/csp");
+    await ctl.close();
+  });
+
+  test("new address banner can be dismissed with Keep in inbox", async () => {
+    await page.goto("/view/inbox");
+    // The inbox renders one banner per unreviewed thread (two mails from me@ so far).
+    const banners = page.getByRole("group", { name: "New address me@" });
+    await expect(banners.first()).toBeVisible();
+    await banners.first().getByRole("button", { name: "Keep in inbox" }).click();
+    await expect(banners).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText("hostile", { exact: true }).first()).toBeVisible();
+    await expect(banners).toHaveCount(0);
+  });
+
+  test("compose explains sending is disabled", async () => {
+    await page.goto("/compose");
+    await expect(page.getByRole("alert").filter({ hasText: "Sending isn't set up" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+});

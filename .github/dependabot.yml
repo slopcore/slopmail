@@ -1,0 +1,31 @@
+# Update PRs for npm packages and GitHub Actions. Every version is pinned (package-lock.json, the published
+# npm-shrinkwrap.json, action commit hashes), so nothing changes unless one of these PRs is merged.
+# The cooldown matches min-release-age in .npmrc: no PR for a version until it is 7 days old.
+#
+# Commit prefixes follow the release rules in AGENTS.md: production dependency updates are fix(deps)
+# and release a patch (so they reach installs); dev-only updates are chore(deps) and release nothing.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps)
+    groups:
+      dev:
+        dependency-type: development
+        update-types: [minor, patch]
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci

@@ -1,0 +1,31 @@
+{
+  "name": "@slopmail/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "vue-tsc --noEmit && tsc --noEmit -p e2e",
+    "e2e": "playwright test -c e2e/playwright.config.ts"
+  },
+  "dependencies": {
+    "dompurify": "^3.0.0",
+    "postal-mime": "^2.0.0",
+    "ulid": "^3.0.0",
+    "vue": "^3.5.0",
+    "vue-router": "^4.0.0",
+    "webauthn-polyfills": "^0.1.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@vitejs/plugin-vue": "^6.0.0",
+    "@vue/test-utils": "^2.4.0",
+    "happy-dom": "^20.0.0",
+    "jsdom": "^29.1.1",
+    "typescript": "^5.9.0",
+    "vite": "^8.0.0",
+    "vitest": "^4.1.0",
+    "vue-tsc": "^3.0.0"
+  }
+}

@@ -1,0 +1,241 @@
+// Mirrors the Worker's response shapes (packages/worker/src/api/*). Keep field names identical.
+
+export type View = "inbox" | "sent" | "archive" | "trash" | "spam" | `tag:${string}` | `address:${string}`;
+
+/** packages/worker/src/api/threads.ts */
+export interface ThreadSummary {
+  threadId: string;
+  latestId: string;
+  latestAt: number;
+  subject: string;
+  participants: string[];
+  snippet: string;
+  count: number;
+  unread: number;
+  recipientLocal: string | null;
+  newAddress: boolean;
+  tagIds: string[];
+  hasAttachments: boolean;
+  spamScore: number | null;
+  sender?: { name: string | null; address: string };
+  logoDomain?: string | null;
+}
+
+/** packages/worker/src/api/threads.ts */
+export interface MessageMeta {
+  id: string;
+  threadId: string;
+  direction: "in" | "out";
+  receivedAt: number;
+  fromAddr: string;
+  fromName: string | null;
+  to: string[];
+  cc: string[];
+  subject: string;
+  read: boolean;
+  archived: boolean;
+  trashedAt: number | null;
+  recipientLocal: string | null;
+  tagIds: string[];
+  auth: { spf: string; dkim: string; dmarc: string } | null;
+  hasAttachments: boolean;
+  spam: boolean;
+  spamScore: number | null;
+  spamCheck: "allowed" | "checked" | "failed" | "off" | null;
+  logoDomain?: string | null;
+}
+
+/** GET /api/me (api/app.ts) */
+export interface Me {
+  domain: string;
+  hostname: string;
+  version: string;
+  sendingEnabled: boolean;
+  vapidPublicKey: string;
+  threading: boolean;
+}
+
+/** GET /api/counts (packages/worker/src/api/badge.ts, routes/push.ts) */
+export interface FolderCounts {
+  inbox: number;
+  sent: number;
+  archive: number;
+  trash: number;
+  spam: number;
+  tags: Record<string, number>;
+}
+
+export type CountsResponse =
+  | { rev: number; changed: false }
+  | { rev: number; changed: true; threading: boolean; counts: FolderCounts };
+
+/** GET /api/threads */
+export interface ThreadsPage {
+  threads: ThreadSummary[];
+  nextCursor: string | null;
+}
+
+/** PATCH /api/messages body.set */
+export interface MessageSet {
+  read?: boolean;
+  archived?: boolean;
+  trashed?: boolean;
+}
+
+export interface Tag {
+  id: string;
+  name: string;
+  color: string | null;
+}
+
+export type AddressAction = "inbox" | "tag" | "delete";
+
+/** packages/worker/src/ingest/rules.ts AddressRule + counters from routes/addresses.ts */
+export interface AddressRow {
+  localPart: string;
+  action: AddressAction;
+  tagId: string | null;
+  skipInbox: boolean;
+  reviewed: boolean;
+  firstSeen: number;
+  messageCount: number;
+  droppedCount: number;
+}
+
+export interface AddressesPage {
+  addresses: AddressRow[];
+  nextCursor: string | null;
+}
+
+/** PUT /api/addresses/:local body */
+export interface AddressRuleInput {
+  action: AddressAction;
+  applyToExisting: boolean;
+  tagId?: string | null;
+  skipInbox?: boolean;
+}
+
+/** GET /api/settings/passkeys rows (snake_case, as the Worker returns them) */
+export interface Passkey {
+  id: string;
+  name: string | null;
+  transports: string[];
+  created_at: number;
+  last_used_at: number | null;
+}
+
+/** GET /api/settings/sessions rows (snake_case, as the Worker returns them) */
+export interface SessionRow {
+  id_hash: string;
+  passkey_id: string;
+  user_agent: string | null;
+  created_at: number;
+  expires_at: number;
+  current: boolean;
+}
+
+/** packages/worker/src/api/routes/send.ts */
+export interface SentManifest {
+  v: 1;
+  id: string;
+  messageId: string;
+  date: number;
+  from: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  subject: string;
+  text: string;
+  html: string | null;
+  inReplyTo: string | null;
+  references: string[];
+  attachments: { uploadId: string; filename: string; contentType: string; size: number }[];
+}
+
+/** POST /api/send body (clientId is a ULID, reused on every retry of a draft) */
+export interface SendRequest {
+  fromLocal: string;
+  fromName?: string;
+  to?: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  text: string;
+  html?: string;
+  replyToMessageId?: string;
+  uploadIds?: string[];
+  clientId?: string;
+}
+
+export interface SendResponse {
+  id: string;
+  threadId: string;
+  stored: boolean;
+}
+
+/** PUT /api/uploads */
+export interface UploadResult {
+  id: string;
+  filename: string;
+  size: number;
+}
+
+/** POST /api/push/subscribe body (PushSubscription.toJSON() shape) */
+export interface PushSubscriptionInput {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
+
+/** GET /api/notifications/latest */
+export interface NotificationItem {
+  id: string;
+  threadId: string;
+  fromName: string | null;
+  fromAddr: string;
+  subject: string;
+  receivedAt: number;
+}
+
+/** GET /api/update, POST /api/update/check */
+export interface UpdateStatus {
+  current: string;
+  latest: string | null;
+  checkedAt: number | null;
+  updateAvailable: boolean;
+  canApply: boolean;
+  needsCli: boolean;
+  /** The install lacks a binding its version expects: redeploying `current` adds it. The app does this by itself. */
+  repair?: boolean;
+  cliCommand: string;
+  checkError: string | null;
+}
+
+export type UpdateStep = "download" | "migrate" | "scheduler" | "deploy";
+
+/** POST /api/update/apply */
+export interface UpdateStepResult {
+  ok: true;
+  step: UpdateStep;
+  next: UpdateStep | null;
+}
+
+/** GET/PUT /api/spam/settings (packages/worker/src/api/routes/spam.ts) */
+export interface SpamSettings {
+  enabled: boolean;
+  threshold: number;
+  available: boolean;
+}
+
+/** GET /api/spam/allow */
+export interface AllowedSender {
+  address: string;
+  createdAt: number;
+}
+
+/** GET /api/spam/senders: a sender you have marked, and the counts given to the spam check. */
+export interface SpamSender {
+  address: string;
+  received: number;
+  markedSpam: number;
+  markedNotSpam: number;
+}

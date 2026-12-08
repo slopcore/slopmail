@@ -1,0 +1,20 @@
+From: Evil <evil@example.com>
+To: me@slop.test
+Subject: hostile
+Date: Sat, 05 Dec 2026 10:00:00 +0000
+Message-ID: <h1@example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><head><style>.x{color:red}</style><meta http-equiv="refresh" content="0;url=https://evil"><base href="https://evil/"><link rel=stylesheet href=https://evil/a.css></head><body>
+<script>alert(1)</script>
+<img src=x onerror=alert(1)>
+<a href="javascript:alert(1)">js</a>
+<form action=https://evil><input></form>
+<iframe src=https://evil></iframe>
+<svg><script>alert(1)</script></svg>
+<img src="https://tracker.example/p.gif" srcset="https://t/1x.png 1x">
+<table background="https://evil/bg.png"><tr><td background="https://evil/bg2.png">cell</td></tr></table>
+<div style="background:url(https://evil/b.png)">styled</div>
+<a href="https://ok.example">ok</a>
+</body></html>

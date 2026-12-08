@@ -1,0 +1,415 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { ApiError } from "../api/client";
+import {
+  deletePasskey,
+  logout,
+  passkeys as fetchPasskeys,
+  removeAllowed,
+  revokeSession,
+  savePreferences,
+  saveSpamSettings,
+  sessions as fetchSessions,
+  spamAllowList,
+  spamSettings,
+} from "../api/endpoints";
+import type { AllowedSender, Passkey, SessionRow, SpamSettings } from "../api/types";
+import { clearSession, getMe, setThreading, threading } from "../session";
+import { assertPasskey } from "../auth/passkey";
+import { imageAllowed, loadImageAllowed, stopLoadingImages } from "../mail/imageAllow";
+import { notifyMailboxChanged } from "../mail/events";
+import { disablePush, enablePush, pushState, type PushState } from "../push/subscribe";
+import NavIcon from "../components/NavIcon.vue";
+import SpamKnowledge from "../components/SpamKnowledge.vue";
+import AddressesView from "./AddressesView.vue";
+import TagsView from "./TagsView.vue";
+import UpdatePanel from "../components/UpdatePanel.vue";
+import { badgeSupported, refreshBadge } from "../push/badge";
+import { setTheme, theme, type Theme } from "../theme";
+
+const themes: { value: Theme; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+const router = useRouter();
+const route = useRoute();
+
+// Sections are links with a hash (not ARIA tabs): each has its own address, e.g. /settings#updates.
+const sections = [
+  { id: "general", label: "General" },
+  { id: "addresses", label: "Addresses" },
+  { id: "tags", label: "Tags" },
+  { id: "account", label: "Account" },
+  { id: "spam", label: "Spam" },
+  { id: "updates", label: "Updates" },
+];
+const section = computed(() => sections.find((s) => `#${s.id}` === route.hash)?.id ?? "general");
+
+// On a narrow screen the row of tabs scrolls: keep the current one in view.
+const tabs = ref<HTMLElement | null>(null);
+watch(
+  section,
+  async () => {
+    await nextTick();
+    tabs.value?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  },
+  { immediate: true },
+);
+const passkeyList = ref<Passkey[]>([]);
+const sessionList = ref<SessionRow[]>([]);
+const passkeyError = ref("");
+const sessionError = ref("");
+const pushError = ref("");
+const push = ref<PushState>("unsupported");
+const vapid = ref("");
+const version = ref("");
+const busy = ref(false);
+const badges = badgeSupported();
+const spam = ref<SpamSettings | null>(null);
+const allowed = ref<AllowedSender[]>([]);
+const spamError = ref("");
+const displayError = ref("");
+const imagesError = ref("");
+const thresholdPct = ref(80);
+
+const fmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const when = (ms: number | null) => (ms ? fmt.format(new Date(ms)) : "never");
+
+async function toLogin() {
+  if (router.currentRoute.value.path === "/login") return;
+  clearSession();
+  await router.push("/login");
+}
+
+async function blockImages(address: string) {
+  imagesError.value = "";
+  try {
+    await stopLoadingImages(address);
+  } catch {
+    imagesError.value = "Could not remove the address.";
+  }
+}
+
+onMounted(async () => {
+  void loadImageAllowed().catch(() => (imagesError.value = "Could not load the list."));
+  // Push state may be slow or never settle; it must not hold up the rest of the page.
+  void pushState().then((v) => (push.value = v), () => {});
+  const [p, s, m, sp, al] = await Promise.allSettled([fetchPasskeys(), fetchSessions(), getMe(), spamSettings(), spamAllowList()]);
+  if (sp.status === "fulfilled") {
+    spam.value = sp.value;
+    thresholdPct.value = Math.round(sp.value.threshold * 100);
+  } else spamError.value = "Could not load spam settings.";
+  if (al.status === "fulfilled") allowed.value = al.value.addresses;
+  else spamError.value = "Could not load spam settings.";
+  if (p.status === "fulfilled") passkeyList.value = p.value.passkeys;
+  else passkeyError.value = "Could not load passkeys.";
+  if (s.status === "fulfilled") sessionList.value = s.value.sessions;
+  else sessionError.value = "Could not load sessions.";
+  if (m.status === "fulfilled") {
+    version.value = m.value.version;
+    vapid.value = m.value.vapidPublicKey;
+  }
+});
+
+/** Push cleanup needs a valid session, so it runs first. Best effort: the server prunes dead endpoints. */
+async function dropPush() {
+  try {
+    await disablePush();
+  } catch {
+    // ignore
+  }
+}
+
+/** After push was dropped but the session-ending request failed, show the real state again. */
+async function refreshPush() {
+  try {
+    push.value = await pushState();
+  } catch {
+    // keep the last known state
+  }
+}
+
+async function removePasskey(p: Passkey) {
+  passkeyError.value = "";
+  // Checked here as well as on the server, so nobody is asked for a passkey only to be told no.
+  if (passkeyList.value.length <= 1) {
+    passkeyError.value = "You can't remove your last passkey";
+    return;
+  }
+  // Asked first, straight from the click: the browser needs the user's gesture, and a cancel must change nothing.
+  const confirmed = await assertPasskey();
+  if (!confirmed.ok) {
+    passkeyError.value =
+      confirmed.reason === "cancelled" ? "Removing a passkey needs a passkey to confirm it." : "Could not remove the passkey.";
+    return;
+  }
+  // Deleting the passkey behind this session ends it, so unsubscribe push while the session is still valid.
+  const endsSession = sessionList.value.some((x) => x.current && x.passkey_id === p.id);
+  if (endsSession) await dropPush();
+  try {
+    await deletePasskey(p.id, confirmed.proof);
+    passkeyList.value = passkeyList.value.filter((x) => x.id !== p.id);
+  } catch (e) {
+    passkeyError.value =
+      e instanceof ApiError && e.status === 409 ? "You can't remove your last passkey" : "Could not remove the passkey.";
+    if (endsSession) await refreshPush();
+    return;
+  }
+  // The Worker also deletes that passkey's sessions, so the list may be stale.
+  try {
+    const r = await fetchSessions();
+    sessionList.value = r.sessions;
+    if (!r.sessions.some((x) => x.current)) {
+      await dropPush(); // session already gone: at least drops the browser-side subscription
+      await toLogin();
+    }
+  } catch (e) {
+    // A 401 is handled globally (clearSession + /login?next=).
+    if (!(e instanceof ApiError && e.status === 401)) sessionError.value = "Could not load sessions.";
+  }
+}
+async function revoke(s: SessionRow) {
+  sessionError.value = "";
+  if (s.current) await dropPush();
+  try {
+    await revokeSession(s.id_hash);
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 404)) {
+      sessionError.value = "Could not revoke the session.";
+      if (s.current) await refreshPush();
+      return;
+    }
+  }
+  if (s.current) await toLogin();
+  else sessionList.value = sessionList.value.filter((x) => x.id_hash !== s.id_hash);
+}
+
+async function signOut() {
+  busy.value = true;
+  // Needs the session, so it must happen before logout(). Best effort even if the state is unknown.
+  await dropPush();
+  try {
+    await logout();
+  } catch {
+    // logout() clears client state regardless; leave for the login page
+  }
+  await toLogin();
+}
+
+async function onThreadingToggle(e: Event) {
+  const box = e.target as HTMLInputElement;
+  const next = box.checked;
+  displayError.value = "";
+  try {
+    const r = await savePreferences({ threading: next });
+    setThreading(r.threading);
+    notifyMailboxChanged();
+  } catch {
+    displayError.value = "Could not save display settings.";
+    box.checked = threading.value;
+  }
+}
+
+async function saveSpam(patch: { enabled?: boolean; threshold?: number }) {
+  spamError.value = "";
+  try {
+    spam.value = await saveSpamSettings(patch);
+    thresholdPct.value = Math.round(spam.value.threshold * 100);
+  } catch {
+    spamError.value = "Could not save spam settings.";
+    if (spam.value) thresholdPct.value = Math.round(spam.value.threshold * 100);
+  }
+}
+async function onSpamToggle(e: Event) {
+  const box = e.target as HTMLInputElement;
+  await saveSpam({ enabled: box.checked });
+  // :checked won't repaint when the saved value did not change (a failed save), so put the box back by hand.
+  if (spam.value) box.checked = spam.value.enabled;
+}
+const onThreshold = (e: Event) => void saveSpam({ threshold: Number((e.target as HTMLInputElement).value) / 100 });
+
+async function reloadAllowed() {
+  try {
+    allowed.value = (await spamAllowList()).addresses;
+  } catch {
+    spamError.value = "Could not load spam settings.";
+  }
+}
+
+async function unallow(address: string) {
+  spamError.value = "";
+  try {
+    await removeAllowed(address);
+    allowed.value = allowed.value.filter((x) => x.address !== address);
+  } catch {
+    spamError.value = "Could not remove the address.";
+  }
+}
+
+async function togglePush() {
+  pushError.value = "";
+  busy.value = true;
+  try {
+    push.value = push.value === "on" ? await disablePush() : await enablePush(vapid.value);
+    // iOS and Safari only show the icon badge once notifications are allowed.
+    if (push.value === "on") void refreshBadge();
+  } catch {
+    pushError.value = "Could not change notification settings.";
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <main class="settings-view">
+    <h1>Settings</h1>
+
+    <nav ref="tabs" class="sections" aria-label="Settings sections">
+      <router-link v-for="s in sections" :key="s.id" v-slot="{ href, navigate }" :to="{ path: '/settings', hash: s.id === 'general' ? '' : `#${s.id}` }" replace custom>
+        <a :href="href" :aria-current="section === s.id ? 'true' : undefined" @click="navigate">{{ s.label }}</a>
+      </router-link>
+    </nav>
+
+    <div v-show="section === 'general'" data-section="general">
+      <section aria-labelledby="s-ap">
+        <h2 id="s-ap">Appearance</h2>
+        <fieldset class="themes">
+          <legend>Theme</legend>
+          <label v-for="t in themes" :key="t.value">
+            <input type="radio" name="theme" :value="t.value" :checked="theme === t.value" @change="setTheme(t.value)" />
+            {{ t.label }}
+          </label>
+        </fieldset>
+        <p class="meta">System follows your device's light or dark setting. Saved on this device only.</p>
+      </section>
+
+      <section aria-labelledby="s-di">
+        <h2 id="s-di">Display</h2>
+        <p v-if="displayError" role="alert" class="error">{{ displayError }}</p>
+        <label>
+          <input type="checkbox" :checked="threading" @change="onThreadingToggle" />
+          Group messages into threads
+        </label>
+        <p class="meta">Applies across all your devices.</p>
+      </section>
+
+      <section aria-labelledby="s-im">
+        <h2 id="s-im">Remote images</h2>
+        <p class="meta">Blocked unless you load them, because they can tell a sender you opened the message. These senders' images always load, except in spam or mail that doesn't pass authentication.</p>
+        <p v-if="imagesError" role="alert" class="error">{{ imagesError }}</p>
+        <p v-else-if="!imageAllowed.length" class="meta">No senders yet.</p>
+        <ul class="list">
+          <li v-for="a in imageAllowed" :key="a">
+            <span class="name">{{ a }}</span>
+            <button type="button" class="quiet danger" :aria-label="`Stop loading images from ${a}`" @click="blockImages(a)">Remove</button>
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="s-no">
+        <h2 id="s-no">Notifications</h2>
+        <p v-if="push === 'unsupported'">Push notifications aren't supported in this browser.</p>
+        <p v-else-if="push === 'needs-install'">Install this app to your home screen to enable notifications.</p>
+        <p v-else-if="push === 'denied'">Notifications are blocked. Allow them in your browser settings.</p>
+        <button v-else type="button" :disabled="busy || (push !== 'on' && !vapid)" @click="togglePush">{{ push === "on" ? "Turn off notifications" : "Turn on notifications" }}</button>
+        <p v-if="pushError" role="alert" class="error">{{ pushError }}</p>
+        <p v-if="badges" class="meta">
+          The app icon shows how many unread messages are in your inbox.<template v-if="push !== 'on'"> On iPhone, iPad and Safari this needs notifications turned on.</template>
+        </p>
+      </section>
+    </div>
+    <AddressesView v-if="section === 'addresses'" data-section="addresses" />
+    <TagsView v-if="section === 'tags'" data-section="tags" />
+    <div v-show="section === 'account'" data-section="account">
+      <section aria-labelledby="s-pk">
+        <h2 id="s-pk">Passkeys</h2>
+        <p v-if="passkeyError" role="alert" class="error">{{ passkeyError }}</p>
+        <ul class="list">
+          <li v-for="p in passkeyList" :key="p.id">
+            <span class="name">{{ p.name || "Unnamed passkey" }}</span>
+            <span class="meta">Added {{ when(p.created_at) }} · Last used {{ when(p.last_used_at) }}</span>
+            <button type="button" class="quiet danger icon-btn" :aria-label="`Delete passkey ${p.name || p.id}`" title="Delete passkey" @click="removePasskey(p)"><NavIcon name="trash" /></button>
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="s-se">
+        <h2 id="s-se">Sessions</h2>
+        <p v-if="sessionError" role="alert" class="error">{{ sessionError }}</p>
+        <ul class="list">
+          <li v-for="s in sessionList" :key="s.id_hash">
+            <span class="name">{{ s.user_agent || "Unknown device" }}<strong v-if="s.current"> (this device)</strong></span>
+            <span class="meta">Signed in {{ when(s.created_at) }} · Expires {{ when(s.expires_at) }}</span>
+            <button type="button" class="quiet danger icon-btn" :aria-label="`Revoke session ${s.user_agent || s.id_hash}`" :title="s.current ? 'Sign out here' : 'Revoke'" @click="revoke(s)"><NavIcon name="sign-out" /></button>
+          </li>
+        </ul>
+      </section>
+
+      <section aria-labelledby="s-ac">
+        <h2 id="s-ac">Account</h2>
+        <button type="button" :disabled="busy" @click="signOut">Sign out</button>
+      </section>
+    </div>
+    <div v-show="section === 'spam'" data-section="spam">
+      <section aria-labelledby="s-sp">
+        <h2 id="s-sp">Spam</h2>
+        <p v-if="spamError" role="alert" class="error">{{ spamError }}</p>
+        <template v-if="spam">
+          <label>
+            <input type="checkbox" :checked="spam.enabled" :disabled="!spam.available" @change="onSpamToggle" />
+            Check mail for spam
+          </label>
+          <p v-if="!spam.available" class="meta">Spam checking needs the AI binding: run npx slopmail to update this install.</p>
+          <label class="threshold">
+            Spam threshold: {{ thresholdPct }}%
+            <input v-model.number="thresholdPct" type="range" min="50" max="99" step="1" @change="onThreshold" />
+          </label>
+          <p class="meta">Unknown senders' mail is sent to Cloudflare Workers AI (Clef) to check. Cloudflare keeps no copy. The free plan covers about 2,000 emails a day.</p>
+          <h3>Always allowed</h3>
+          <p v-if="!allowed.length" class="meta">No allowed senders yet.</p>
+          <ul class="list">
+            <li v-for="a in allowed" :key="a.address">
+              <span class="name">{{ a.address }}</span>
+              <button type="button" class="quiet danger" :aria-label="`Remove ${a.address}`" @click="unallow(a.address)">Remove</button>
+            </li>
+          </ul>
+        </template>
+      </section>
+      <!-- Mounted only when opened: it loads its own lists. -->
+      <SpamKnowledge v-if="section === 'spam'" @allowed="reloadAllowed" />
+    </div>
+    <div v-show="section === 'updates'" data-section="updates">
+      <UpdatePanel :server-version="version" />
+    </div>
+  </main>
+</template>
+
+<style scoped>
+.settings-view { padding: 0.75rem var(--space); max-inline-size: 40rem; inline-size: 100%; }
+.sections { display: flex; overflow-x: auto; overscroll-behavior: none; border-block-end: 2px solid var(--border); }
+.sections a { flex: none; display: inline-flex; align-items: center; min-block-size: max(2.5rem, var(--target-size)); padding-inline: clamp(0.25rem, 3vw - 0.375rem, 0.75rem); border-block-end: 3px solid transparent; color: var(--text-muted); font-family: var(--font-pixel); font-size: var(--pixel-size); text-transform: uppercase; text-decoration: none; }
+.sections a:hover { color: var(--text); background: var(--surface-2); }
+.sections a:focus-visible { outline-offset: -2px; }
+.sections a[aria-current] { color: var(--text); border-block-end-color: var(--accent); }
+section { padding-block: 1.25rem; }
+section + section { border-block-start: 2px solid var(--border); }
+section :deep(h2) { margin-block: 0 0.75rem; }
+section > :deep(:last-child) { margin-block-end: 0; }
+h3 { font-size: 0.9375rem; margin-block: 1rem 0.25rem; }
+.list { list-style: none; padding: 0; }
+.list { margin-block: 0; }
+.list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; align-items: center; padding: 0.5rem 0; justify-items: start; }
+.list li + li { border-block-start: 1px solid var(--border); }
+.list li > span { grid-column: 1; }
+.list button { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+.name { overflow-wrap: anywhere; }
+.meta { color: var(--text-muted); font-size: 0.85rem; }
+.threshold { display: grid; gap: 0.25rem; margin-block: 0.5rem; }
+.error { color: var(--danger); }
+.themes { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+.themes legend { padding: 0; margin-block-end: 0.25rem; }
+</style>

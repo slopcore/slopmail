@@ -1,0 +1,53 @@
+{
+  "name": "slopmail",
+  "version": "0.12.3",
+  "description": "Self-hosted personal email on your own Cloudflare account",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/slopcore/slopmail.git",
+    "directory": "packages/cli"
+  },
+  "keywords": [
+    "email",
+    "webmail",
+    "pwa",
+    "self-hosted",
+    "cloudflare",
+    "cloudflare-workers",
+    "email-routing",
+    "d1",
+    "r2",
+    "resend"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "slopmail": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "npm-shrinkwrap.json"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepublishOnly": "npm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "wrangler": "4.171.0"
+  },
+  "devDependencies": {
+    "@clack/prompts": "^1.0.0",
+    "@types/node": "^26.0.0",
+    "esbuild": "^0.28.2",
+    "hash-wasm": "^4.13.0",
+    "mime-types": "^3.0.2",
+    "postal-mime": "^2.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.0"
+  }
+}

@@ -1,0 +1,8 @@
+Authentication-Results: mx.cloudflare.net; spf=fail smtp.mailfrom=example.net; dkim=none; dmarc=fail header.from=example.net
+Message-ID: <af-1@example.com>
+From: Mallory <m@example.net>
+To: bob@example.test
+Subject: Spoof
+Date: Tue, 02 Dec 2025 10:00:00 +0000
+
+spoofed

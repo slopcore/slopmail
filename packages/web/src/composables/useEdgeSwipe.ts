@@ -1,0 +1,87 @@
+import { onBeforeUnmount, onMounted, type Ref } from "vue";
+
+/** How close to the start edge (px) a touch must begin to count as an edge swipe. */
+export const EDGE = 32;
+/** How far right (px) the finger must travel before the swipe fires. */
+export const DISTANCE = 48;
+/** Movement (px) under which an edge touch counts as a tap. */
+const TAP = 10;
+
+function scrollerOf(el: Element | null): Element {
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight) return n;
+  }
+  return document.scrollingElement ?? document.documentElement;
+}
+
+/**
+ * Calls onSwipe when a single finger starts at the left edge of the screen and moves right, more across
+ * than down. Fires once per gesture, just after the finger lifts (not while it is down: a popover="auto"
+ * opened mid-gesture is light-dismissed by that gesture's own pointerup, because the touch pointer is
+ * captured by the element under where it started, outside the popover). `enabled` is read at touchstart.
+ *
+ * While enabled, an edge touchstart is cancelled (preventDefault): that is what stops iOS (in particular an
+ * installed PWA) from treating the swipe as "back" through the router history. Cancelling it also cancels
+ * the browser's own tap and scroll for that touch, so both are done here instead: a tap clicks (and
+ * focuses) whatever is under the finger, and a vertical drag scrolls the nearest scrollable ancestor.
+ */
+export function useEdgeSwipe(enabled: Ref<boolean>, onSwipe: () => void): void {
+  let start: { x: number; y: number; lastY: number; scroller: Element | null; moved: boolean; swiped: boolean } | null = null;
+
+  function onStart(e: TouchEvent) {
+    const t = e.touches[0];
+    start = null;
+    if (!enabled.value || e.touches.length !== 1 || !t || t.clientX > EDGE) return;
+    e.preventDefault();
+    start = { x: t.clientX, y: t.clientY, lastY: t.clientY, scroller: null, moved: false, swiped: false };
+  }
+  function onMove(e: TouchEvent) {
+    const t = e.touches[0];
+    if (!start || start.swiped || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) > TAP || Math.abs(dy) > TAP) start.moved = true;
+    if (start.scroller) {
+      start.scroller.scrollTop -= t.clientY - start.lastY;
+    } else if (Math.abs(dy) > Math.max(dx, 16)) {
+      // a scroll, not a swipe
+      start.scroller = scrollerOf(document.elementFromPoint(start.x, start.y));
+      start.scroller.scrollTop -= t.clientY - start.y;
+    } else if (dx >= DISTANCE) {
+      start.swiped = true;
+      return;
+    }
+    start.lastY = t.clientY;
+  }
+  function onEnd(e: TouchEvent) {
+    const s = start;
+    start = null;
+    if (!s || e.type !== "touchend") return;
+    if (s.swiped) {
+      // A task later, so the gesture's pointerup/touchend have all been handled first.
+      setTimeout(onSwipe, 0);
+      return;
+    }
+    if (s.moved) return;
+    const el = document.elementFromPoint(s.x, s.y);
+    if (el instanceof HTMLElement) {
+      el.focus({ preventScroll: true });
+      el.click();
+    }
+  }
+
+  onMounted(() => {
+    // Not passive: onStart must be able to cancel an edge touch (see above).
+    document.addEventListener("touchstart", onStart, { passive: false });
+    document.addEventListener("touchmove", onMove, { passive: true });
+    document.addEventListener("touchend", onEnd, { passive: true });
+    document.addEventListener("touchcancel", onEnd, { passive: true });
+  });
+  onBeforeUnmount(() => {
+    document.removeEventListener("touchstart", onStart);
+    document.removeEventListener("touchmove", onMove);
+    document.removeEventListener("touchend", onEnd);
+    document.removeEventListener("touchcancel", onEnd);
+  });
+}
