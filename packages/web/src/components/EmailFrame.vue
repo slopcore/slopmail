@@ -22,7 +22,10 @@ watch(
   },
   { immediate: true },
 );
-const allowRemote = computed(() => clicked.value || (!!props.sender && imageAllowed.value.includes(props.sender)));
+const listed = computed(() => !!props.sender && imageAllowed.value.includes(props.sender));
+const allowRemote = computed(() => clicked.value || listed.value);
+// Once images are loaded by hand, still offer to remember the sender.
+const offerAlways = computed(() => clicked.value && !!props.sender && props.remoteCount > 0 && !listed.value);
 const srcdoc = computed(() => buildSrcdoc(props.html, { allowRemote: allowRemote.value }));
 
 // The frame is as tall as the message, so the page scrolls rather than the frame. Reading its size needs
@@ -68,6 +71,11 @@ async function always() {
       Remote images are blocked.
       <button type="button" @click="clicked = true">Load {{ remoteCount }} {{ remoteCount === 1 ? "image" : "images" }}</button>
       <button v-if="sender" type="button" class="quiet" :title="`Always load images from ${sender}`" @click="always">Always for this sender</button>
+      <span v-if="failed" role="alert">Couldn't save that.</span>
+    </p>
+    <p v-else-if="offerAlways" class="remote">
+      Images loaded.
+      <button type="button" class="quiet" :title="`Always load images from ${sender}`" @click="always">Always load</button>
       <span v-if="failed" role="alert">Couldn't save that.</span>
     </p>
     <iframe ref="frame" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" :srcdoc="srcdoc" title="Email content" @load="fit"></iframe>
