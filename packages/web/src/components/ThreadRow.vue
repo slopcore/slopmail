@@ -124,7 +124,7 @@ function onDragStart(e: DragEvent) {
     <label v-if="selectable" class="pick">
       <input type="checkbox" :checked="selected" :aria-label="`Select ${thread.subject || '(no subject)'}`" @click="onBoxClick" @change="onChange" />
     </label>
-    <SenderAvatar class="face" :name="thread.sender?.name ?? thread.participants[0]" :address="thread.sender?.address ?? thread.participants[0] ?? ''" :logo-domain="thread.logoDomain" />
+    <SenderAvatar class="face" :name="thread.sender?.name ?? thread.participants[0]" :address="thread.sender?.address ?? thread.participants[0] ?? ''" :avatar="thread.avatar" />
     <router-link class="link" :to="to" draggable="false" @click.capture="onLinkClick">
       <span class="who">{{ thread.participants.join(", ") }}<span v-if="thread.count > 1" class="count"> ({{ thread.count }})</span></span>
       <span class="subject">{{ thread.subject || "(no subject)" }}</span>

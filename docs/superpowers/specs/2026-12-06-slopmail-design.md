@@ -48,10 +48,13 @@ Scope is **MVP**.
   Resend (outbound only). No analytics, no third-party fonts/CDNs, no
   auto-loaded remote images (except from senders the owner has chosen, see
   Reading), no mail content in push payloads.
-  Sender logos are the one outside lookup: when authenticated, non-spam mail
-  arrives, the Worker asks the sender's domain for its BIMI logo or site icon and
-  stores it. The browser never contacts the sender, and viewing mail fetches
-  nothing. The sender can learn that the message arrived and passed the filter.
+  Sender pictures are the one outside lookup: when authenticated, non-spam mail
+  arrives, the Worker asks the sender's domain for its BIMI logo or site icon
+  (not for mailbox providers such as gmail.com) and, if it finds none, asks
+  Gravatar for the SHA-256 of the sender's address. It stores what it finds. The
+  browser never contacts the sender or Gravatar, and viewing mail fetches
+  nothing. The sender can learn that the message arrived and passed the filter;
+  Gravatar (Automattic) learns which addresses write to the install.
 - Setup that leaves a domain silently half-configured, e.g. MX taken over but no
   Worker receiving. Every step must be idempotent and re-runnable, and failures
   must say exactly what state was left behind.

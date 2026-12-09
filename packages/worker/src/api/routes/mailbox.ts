@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../app";
 import { newId } from "../../util/ids";
-import { logoDomain } from "../../avatars/domain";
+import { avatarUrl, senderFace } from "../../avatars/domain";
 import { MAX_THREADS_PAGE, chunk, decodeCursor, listMessageSummaries, listThreadSummaries, parseView, viewWhere, type MessageMeta, type SpamCheck } from "../threads";
 import { readThreading } from "../badge";
 import { bumpMailboxRevStmt } from "../rev";
@@ -73,7 +73,7 @@ function parseJson<T>(s: string | null, fallback: T): T {
   }
 }
 
-function toMessageMeta(r: MsgRow, tagIds: string[], ownDomain: string): MessageMeta {
+async function toMessageMeta(r: MsgRow, tagIds: string[], ownDomain: string): Promise<MessageMeta> {
   return {
     id: r.id,
     threadId: r.thread_id,
@@ -90,9 +90,11 @@ function toMessageMeta(r: MsgRow, tagIds: string[], ownDomain: string): MessageM
     recipientLocal: r.recipient_local,
     tagIds,
     auth: parseJson<MessageMeta["auth"]>(r.auth_results, null),
-    logoDomain: logoDomain(
-      { direction: r.direction, fromAddr: r.from_addr, spam: r.spam === 1, auth: parseJson<MessageMeta["auth"]>(r.auth_results, null) },
-      ownDomain,
+    avatar: await avatarUrl(
+      senderFace(
+        { direction: r.direction, fromAddr: r.from_addr, spam: r.spam === 1, auth: parseJson<MessageMeta["auth"]>(r.auth_results, null) },
+        ownDomain,
+      ),
     ),
     hasAttachments: r.has_attachments === 1,
     spam: r.spam === 1,
@@ -130,7 +132,7 @@ mailboxRoutes.get("/threads/:threadId", async (c) => {
     if (l) l.push(t.tag_id);
     else tagsBy.set(t.message_id, [t.tag_id]);
   }
-  const messages: MessageMeta[] = rows.map((r) => toMessageMeta(r, (tagsBy.get(r.id) ?? []).sort(), c.env.DOMAIN));
+  const messages: MessageMeta[] = await Promise.all(rows.map((r) => toMessageMeta(r, (tagsBy.get(r.id) ?? []).sort(), c.env.DOMAIN)));
   return c.json({ messages });
 });
 
@@ -149,7 +151,7 @@ mailboxRoutes.get("/messages/:id", async (c) => {
   const row = (msgs as D1Result<MsgRow>).results[0];
   if (!row) return notFound(c);
   const tagIds = (tags as D1Result<{ tag_id: string }>).results.map((t) => t.tag_id).sort();
-  return c.json({ messages: [toMessageMeta(row, tagIds, c.env.DOMAIN)] });
+  return c.json({ messages: [await toMessageMeta(row, tagIds, c.env.DOMAIN)] });
 });
 
 mailboxRoutes.get("/messages/:id/raw", async (c) => {

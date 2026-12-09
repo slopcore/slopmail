@@ -1,6 +1,6 @@
-// Which senders may get a logo, and which domains we'll look one up for.
+// Which senders may get a picture, and which domains we'll look a logo up for.
 
-/** Mailbox providers: their logo would sit on every person who uses them, so those senders keep an initial. */
+/** Mailbox providers: their logo would sit on every person who uses them, so those senders can only get a Gravatar. */
 const PERSONAL = new Set([
   "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.co.uk", "live.com", "msn.com",
   "yahoo.com", "yahoo.co.uk", "aol.com", "icloud.com", "me.com", "mac.com", "proton.me", "protonmail.com",
@@ -20,16 +20,37 @@ export function lookupDomains(domain: string): string[] {
   return parent === domain || parts.length <= keep ? [domain] : [domain, parent];
 }
 
+/** Who an avatar may be shown for: the sender's address, and their domain unless it is a mailbox provider. */
+export interface Face {
+  address: string;
+  /** Set when the domain's own logo may stand for the sender. */
+  domain: string | null;
+}
+
 /**
- * The domain whose logo may be shown for a message, or null. A logo reads as "this is really them", so it needs
- * a DMARC pass and never appears on spam.
+ * Whose picture may be shown for a message, or null. A picture reads as "this is really them", so it needs a DMARC
+ * pass and never appears on spam.
  */
-export function logoDomain(
+export function senderFace(
   m: { direction: string; fromAddr: string; spam: boolean; auth: { dmarc?: string } | null },
   ownDomain: string,
-): string | null {
+): Face | null {
   if (m.direction !== "in" || m.spam || m.auth?.dmarc !== "pass") return null;
-  const domain = m.fromAddr.slice(m.fromAddr.lastIndexOf("@") + 1).toLowerCase();
-  if (!isDomain(domain) || domain === ownDomain.toLowerCase() || PERSONAL.has(domain)) return null;
-  return domain;
+  const address = m.fromAddr.trim().toLowerCase();
+  const domain = address.slice(address.lastIndexOf("@") + 1);
+  if (!isDomain(domain) || domain === ownDomain.toLowerCase()) return null;
+  return { address, domain: PERSONAL.has(domain) ? null : domain };
+}
+
+/** SHA-256 of the address, as hex: how Gravatar names a person, and how we store their picture. */
+export async function addressHash(address: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address.trim().toLowerCase()));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The URL the web app loads a sender's picture from, or null for none. */
+export async function avatarUrl(face: Face | null): Promise<string | null> {
+  if (!face) return null;
+  const path = `/api/avatars/${await addressHash(face.address)}`;
+  return face.domain ? `${path}?domain=${face.domain}` : path;
 }

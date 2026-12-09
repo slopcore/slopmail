@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
-const props = defineProps<{ name?: string | null; address: string; logoDomain?: string | null }>();
+const props = defineProps<{ name?: string | null; address: string; avatar?: string | null }>();
 
 const initial = computed(() => {
   const text = props.name || props.address;
@@ -14,8 +14,8 @@ const colour = computed(() => {
   return `var(--avatar-${(h % 6) + 1})`;
 });
 
-// The logo covers the initial once it has loaded; a missing one leaves the initial showing. One retry, because
-// mail that has only just arrived can be on screen before the Worker has finished fetching its sender's logo.
+// The picture (a logo or a Gravatar) covers the initial once it has loaded; a missing one leaves the initial showing.
+// One retry, because mail that has only just arrived can be on screen before the Worker has finished fetching it.
 const RETRY_MS = 5000;
 const loaded = ref(false);
 const failed = ref(false);
@@ -28,7 +28,7 @@ function onError() {
   timer = setTimeout(() => (failed.value = false), RETRY_MS);
 }
 watch(
-  () => props.logoDomain,
+  () => props.avatar,
   () => {
     clearTimeout(timer);
     retried = false;
@@ -42,7 +42,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 <template>
   <span class="avatar" :class="{ logo: loaded }" :style="{ '--avatar': colour }" aria-hidden="true">
     {{ initial }}
-    <img v-if="logoDomain && !failed" :key="logoDomain" :src="`/api/avatars/${encodeURIComponent(logoDomain)}`" alt="" loading="lazy" draggable="false" @load="loaded = true" @error="onError" />
+    <img v-if="avatar?.startsWith('/api/avatars/') && !failed" :key="avatar" :src="avatar" alt="" loading="lazy" draggable="false" @load="loaded = true" @error="onError" />
   </span>
 </template>
 
