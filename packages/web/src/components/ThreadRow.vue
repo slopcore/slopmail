@@ -125,10 +125,13 @@ function onDragStart(e: DragEvent) {
       <input type="checkbox" :checked="selected" :aria-label="`Select ${thread.subject || '(no subject)'}`" @click="onBoxClick" @change="onChange" />
     </label>
     <SenderAvatar class="face" :name="thread.sender?.name ?? thread.participants[0]" :address="thread.sender?.address ?? thread.participants[0] ?? ''" :avatar="thread.avatar" />
-    <router-link class="link" :to="to" draggable="false" @click.capture="onLinkClick">
+    <router-link class="link" :class="{ attach: thread.hasAttachments }" :to="to" draggable="false" @click.capture="onLinkClick">
       <span class="who">{{ thread.participants.join(", ") }}<span v-if="thread.count > 1" class="count"> ({{ thread.count }})</span></span>
       <span class="subject">{{ thread.subject || "(no subject)" }}</span>
-      <time class="when" :title="fullDate(thread.latestAt)" :datetime="new Date(thread.latestAt).toISOString()">{{ date }}</time>
+      <span class="when">
+        <time :title="fullDate(thread.latestAt)" :datetime="new Date(thread.latestAt).toISOString()">{{ date }}</time>
+        <span v-if="thread.hasAttachments" class="clip" title="Has attachments"><NavIcon name="attach" /><span class="sr-only">Has attachments</span></span>
+      </span>
     </router-link>
     <!-- Same order as the list toolbar. Touch screens swipe instead. -->
     <div v-if="actions && !touch" class="quick">
@@ -167,7 +170,11 @@ function onDragStart(e: DragEvent) {
 .face:first-child { margin-inline-start: 0.5rem; }
 .pick { flex: none; align-self: center; justify-content: center; min-inline-size: var(--target-size); }
 .link { flex: 1; min-inline-size: 0; display: grid; gap: 0 0.75rem; color: inherit; text-decoration: none; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who when" "subject subject"; }
-.when { grid-area: when; color: var(--text-muted); font-size: 0.85rem; white-space: nowrap; }
+/* The date, with a paperclip under it for mail with attachments (the subject makes room for it). */
+.link.attach { grid-template-areas: "who when" "subject when"; }
+.when { grid-area: when; display: flex; flex-direction: column; align-items: flex-end; color: var(--text-muted); font-size: 0.85rem; white-space: nowrap; }
+.clip { display: inline-flex; margin-block-start: 0.15rem; }
+.clip .nav-icon { inline-size: 1em; block-size: 1em; }
 .who { grid-area: who; }
 .subject { grid-area: subject; }
 .unread .who, .unread .subject { font-weight: 700; }
@@ -176,7 +183,9 @@ function onDragStart(e: DragEvent) {
 .who, .subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A wide list (single-column layout on tablets and desktops) puts sender, subject and date on one line. */
 @container messages (inline-size > 44rem) {
-  .link { grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr) auto; grid-template-areas: "who subject when"; column-gap: 1rem; }
-  .when { justify-self: end; }
+  .link, .link.attach { grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr) auto; grid-template-areas: "who subject when"; column-gap: 1rem; }
+  /* One line here, so the paperclip sits just before the date instead of under it. */
+  .when { justify-self: end; flex-direction: row-reverse; align-items: center; gap: 0.35rem; }
+  .clip { margin-block-start: 0; }
 }
 </style>

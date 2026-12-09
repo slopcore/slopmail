@@ -60,3 +60,18 @@ describe("ThreadRow actions", () => {
     vi.useRealTimers();
   });
 });
+
+describe("ThreadRow attachments", () => {
+  const mountWith = (hasAttachments: boolean) =>
+    mount(ThreadRow, { props: { thread: { ...thread, hasAttachments }, selected: false }, global: { stubs: { RouterLink: RouterLinkStub } } });
+
+  it("shows a paperclip with the date when the thread has attachments", () => {
+    const w = mountWith(true);
+    expect(w.get(".when .clip").text()).toBe("Has attachments");
+    expect(w.find(".when .clip svg").exists()).toBe(true);
+  });
+
+  it("shows no paperclip without attachments", () => {
+    expect(mountWith(false).find(".clip").exists()).toBe(false);
+  });
+});
