@@ -54,6 +54,22 @@ const withSync = async <T>(p: Promise<T>): Promise<T> => {
 export const patchMessages = (ids: string[], set: MessageSet) =>
   withSync(api<{ updated: number }>("/api/messages", { method: "PATCH", json: { ids, set } }));
 
+/** Deletes forever everything in the trash now, a batch per call until the server says it's done. */
+export async function emptyTrash(): Promise<number> {
+  let before: number | undefined;
+  let deleted = 0;
+  try {
+    for (;;) {
+      const r: { deleted: number; more: boolean; before: number } = await api("/api/trash/empty", { method: "POST", json: { before } });
+      before = r.before;
+      deleted += r.deleted;
+      if (!r.more) return deleted;
+    }
+  } finally {
+    void syncNow({ force: true, notify: false });
+  }
+}
+
 /** Spam actions change unread counts, so live sync follows them like a patch. */
 const spamPost = <T>(path: string, json: unknown) => withSync(api<T>(path, { method: "POST", json }));
 export const notSpam = (ids: string[]) => spamPost<{ updated: number }>("/api/spam/not-spam", { ids });
