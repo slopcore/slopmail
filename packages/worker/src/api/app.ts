@@ -13,6 +13,7 @@ import { settingsRoutes } from "./routes/settings";
 import { sendRoutes } from "./routes/send";
 import { pushRoutes } from "./routes/push";
 import { updateRoutes } from "./routes/update";
+import { usageRoutes } from "./routes/usage";
 import { readThreading } from "./badge";
 
 export type AppEnv = { Bindings: Env; Variables: { sessionId?: string } };
@@ -53,6 +54,7 @@ export function buildApp(): Hono<AppEnv> {
   app.route("/api/addresses", addressRoutes);
   app.route("/api/avatars", avatarRoutes);
   app.route("/api/update", updateRoutes);
+  app.route("/api/usage", usageRoutes);
   app.route("/api/spam", spamRoutes);
   app.route("/api/images", imageRoutes);
   app.route("/api", mailboxRoutes);

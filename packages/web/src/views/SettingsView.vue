@@ -25,6 +25,7 @@ import SpamKnowledge from "../components/SpamKnowledge.vue";
 import AddressesView from "./AddressesView.vue";
 import TagsView from "./TagsView.vue";
 import UpdatePanel from "../components/UpdatePanel.vue";
+import UsagePanel from "../components/UsagePanel.vue";
 import { badgeSupported, refreshBadge } from "../push/badge";
 import { clearOutbox } from "../mail/outbox";
 import { setTheme, theme, type Theme } from "../theme";
@@ -45,6 +46,7 @@ const sections = [
   { id: "tags", label: "Tags" },
   { id: "account", label: "Account" },
   { id: "spam", label: "Spam" },
+  { id: "usage", label: "Usage" },
   { id: "updates", label: "Updates" },
 ];
 const section = computed(() => sections.find((s) => `#${s.id}` === route.hash)?.id ?? "general");
@@ -385,6 +387,8 @@ async function togglePush() {
       <!-- Mounted only when opened: it loads its own lists. -->
       <SpamKnowledge v-if="section === 'spam'" @allowed="reloadAllowed" />
     </div>
+    <!-- Mounted only when opened: it loads its own numbers. -->
+    <UsagePanel v-if="section === 'usage'" data-section="usage" />
     <div v-show="section === 'updates'" data-section="updates">
       <UpdatePanel :server-version="version" />
     </div>

@@ -57,7 +57,9 @@ const install = (over: Partial<Install> = {}): Install => ({
   ...over,
 });
 
-function deps(ui: Ui, opts: { probeStatus?: number; canMint?: boolean; tokens?: { id: string; name: string }[] } = {}) {
+type TokenStub = { id: string; name: string; policies?: { permission_groups: { id: string }[] }[] };
+
+function deps(ui: Ui, opts: { probeStatus?: number; canMint?: boolean; analytics?: boolean; tokens?: TokenStub[] } = {}) {
   const requests: { method: string; path: string; body?: unknown }[] = [];
   const cf: CfClient = {
     accountId: "acc-1",
@@ -65,7 +67,11 @@ function deps(ui: Ui, opts: { probeStatus?: number; canMint?: boolean; tokens?: 
       if (p.includes("/tokens")) {
         if (!opts.canMint) throw new CfError("Unauthorized", 403, [9109], p);
         if (p.endsWith("/permission_groups"))
-          return [{ id: "pg-ws", name: "Workers Scripts Write" }, { id: "pg-ai", name: "Workers AI Read" }].filter((g) => g.name === o?.query?.name) as T;
+          return [
+            { id: "pg-ws", name: "Workers Scripts Write" },
+            { id: "pg-ai", name: "Workers AI Read" },
+            ...(opts.analytics ? [{ id: "pg-an", name: "Account Analytics Read" }] : []),
+          ].filter((g) => g.name === o?.query?.name) as T;
       }
       requests.push({ method, path: p, body: o?.body });
       if (method === "POST" && p.endsWith("/tokens")) return { id: "tok-new", value: "minted-token" } as T;
@@ -90,6 +96,42 @@ function deps(ui: Ui, opts: { probeStatus?: number; canMint?: boolean; tokens?: 
 }
 
 describe("web updates", () => {
+  it("swaps an old CLI-made update token for one that can read analytics, saving the new one first", async () => {
+    const { ui } = fakeUi({});
+    const { d, requests } = deps(ui, {
+      canMint: true,
+      analytics: true,
+      tokens: [{ id: "tok-old", name: "slopmail-updates example.com", policies: [{ permission_groups: [{ id: "pg-ws" }] }] }],
+    });
+    const inst = install({ webUpdates: true });
+    expect(await ensureWebUpdates(d, inst)).toBe("already");
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual([
+      "POST /accounts/acc-1/tokens",
+      "PUT /accounts/acc-1/workers/scripts/slopmail-example-com/secrets",
+      "PUT /accounts/acc-1/workers/scripts/slopmail-example-com/secrets",
+      "DELETE /accounts/acc-1/tokens/tok-old",
+    ]);
+    expect((requests[0]!.body as { policies: { permission_groups: unknown }[] }).policies[0]!.permission_groups).toEqual([
+      { id: "pg-ws" },
+      { id: "pg-ai" },
+      { id: "pg-an" },
+    ]);
+  });
+
+  it("leaves an update token alone when it can already read analytics, or wasn't made by the CLI", async () => {
+    const { ui } = fakeUi({});
+    const has = deps(ui, {
+      canMint: true,
+      analytics: true,
+      tokens: [{ id: "t", name: "slopmail-updates example.com", policies: [{ permission_groups: [{ id: "pg-ws" }, { id: "pg-an" }] }] }],
+    });
+    expect(await ensureWebUpdates(has.d, install({ webUpdates: true }))).toBe("already");
+    expect(has.requests).toEqual([]);
+    const pasted = deps(ui, { canMint: true, analytics: true, tokens: [] });
+    expect(await ensureWebUpdates(pasted.d, install({ webUpdates: true }))).toBe("already");
+    expect(pasted.requests).toEqual([]);
+  });
+
   it("asks for a token at most once per run when it can't create one", async () => {
     const { ui, notes } = fakeUi({ password: [""], select: ["upgrade", "quit"] });
     const { d } = deps(ui);

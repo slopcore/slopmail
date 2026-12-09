@@ -196,6 +196,14 @@ describe("spam filing", () => {
     expect(m[0].spam_at).toBe(m[0].received_at);
   });
 
+  it("counts today's AI checks for Settings → Usage", async () => {
+    await env.DB.exec("DELETE FROM meta WHERE key = 'ai_checks_day'");
+    const { e } = withAi(score(0.1));
+    await deliver(fakeEmail(fx("plain.eml")), e);
+    const v = await rows("SELECT value FROM meta WHERE key = 'ai_checks_day'");
+    expect(v[0].value).toBe(`${new Date().toISOString().slice(0, 10)} 1`);
+  });
+
   it("ham goes to inbox", async () => {
     await tagged();
     const { e } = withAi(score(0.1));

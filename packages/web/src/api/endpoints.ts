@@ -24,6 +24,7 @@ import type {
   UpdateStep,
   UpdateStepResult,
   UploadResult,
+  UsageReport,
   View,
 } from "./types";
 
@@ -171,6 +172,8 @@ export const notificationsLatest = () => api<{ items: NotificationItem[] }>("/ap
 
 export const health = () => api<{ ok: true; version: string }>("/api/health", { cache: "no-store" });
 export const updateStatus = () => api<UpdateStatus>("/api/update", { cache: "no-store" });
+export const usage = () => api<UsageReport>("/api/usage", { cache: "no-store" });
+export const refreshUsage = () => api<UsageReport>("/api/usage/refresh", { method: "POST" });
 export const checkForUpdate = () => api<UpdateStatus>("/api/update/check", { method: "POST" });
 export const applyUpdateStep = (version: string, step: UpdateStep) =>
   api<UpdateStepResult>("/api/update/apply", { method: "POST", json: { version, step } });
