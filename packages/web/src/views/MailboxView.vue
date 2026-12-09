@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { ApiError } from "../api/client";
-import { addresses, allowSenders, markSpam, notSpam, patchMessages, tagMessages, tags as fetchTags, undoNotSpam, thread as fetchThread } from "../api/endpoints";
+import { addresses, allowSenders, emptyTrash, markSpam, notSpam, patchMessages, tagMessages, tags as fetchTags, undoNotSpam, thread as fetchThread } from "../api/endpoints";
 import type { MessageSet, Tag, ThreadSummary, View } from "../api/types";
 import NavIcon from "../components/NavIcon.vue";
 import NewAddressBanner from "../components/NewAddressBanner.vue";
@@ -335,6 +335,23 @@ function startDrag(key: string) {
   rowDrag.value = { accepts, drop: (t) => drop(t, keys) };
 }
 
+// Deleting forever can't be undone, so it asks first and has no toast.
+const emptyFailed = ref(false);
+async function emptyTrashNow() {
+  if (!confirm("Delete everything in the trash forever? This can't be undone.")) return;
+  busy.value = true;
+  emptyFailed.value = false;
+  try {
+    await emptyTrash();
+    selected.value = new Set();
+  } catch {
+    emptyFailed.value = true;
+  } finally {
+    busy.value = false;
+    await refresh();
+  }
+}
+
 async function refresh() {
   const p = pager.value;
   if (p) await kick(p, () => p.refresh());
@@ -364,6 +381,11 @@ async function refresh() {
           </div>
         </div>
         <p v-if="inSpam" class="msg">Spam is deleted after 30 days.</p>
+        <p v-if="inTrash" class="msg trash-note">
+          <span>Trash is deleted after 30 days.</span>
+          <button type="button" class="quiet danger" data-action="empty-trash" :disabled="busy || !rows.length" @click="emptyTrashNow">Empty trash now</button>
+        </p>
+        <p v-if="emptyFailed" role="alert" class="msg">Couldn't empty the trash. Some mail may already be gone; try again.</p>
         <p v-if="error === 'failed'" role="alert" class="msg">
           Something went wrong. <button type="button" @click="manualMore">Retry</button>
         </p>
@@ -450,6 +472,7 @@ async function refresh() {
 .count { margin-inline-start: auto; padding-inline-end: 0.25rem; color: var(--text-muted); }
 .rows { list-style: none; margin: 0; padding: 0; }
 .msg { margin: 0; padding: 0.75rem; color: var(--text-muted); }
+.trash-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .placeholder { color: var(--text-muted); padding: 4rem var(--space); text-align: center; }
 .sentinel { height: 1px; }
 </style>

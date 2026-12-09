@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { purge } from "../src/cron/purge";
-import { counting } from "./helpers";
+import { emptyTrash, purge } from "../src/cron/purge";
+import { api, counting, loginAs } from "./helpers";
 import { resetAll } from "./seed";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -206,5 +206,42 @@ describe("spam purge", () => {
     const r = await purge(env, NOW);
     expect(r.messages).toBe(0);
     expect(await env.MAIL.head(id)).not.toBeNull();
+  });
+});
+
+describe("empty trash now", () => {
+  it("deletes everything trashed up to the click, whatever its age, and nothing else", async () => {
+    const oldKey = await addMessage("old", NOW - 40 * DAY);
+    const recentKey = await addMessage("recent", NOW - 1000);
+    const atKey = await addMessage("at", NOW);
+    const laterKey = await addMessage("later", NOW + 1);
+    const liveKey = await addMessage("live", null);
+    expect(await emptyTrash(env, NOW + 1)).toEqual({ deleted: 3, more: false });
+    expect(await env.DB.prepare("SELECT id FROM messages ORDER BY id").all()).toMatchObject({ results: [{ id: "later" }, { id: "live" }] });
+    expect(await count("SELECT count(*) n FROM messages_fts")).toBe(2);
+    for (const k of [oldKey, recentKey, atKey]) expect(await env.MAIL.head(k)).toBeNull();
+    for (const k of [laterKey, liveKey]) expect(await env.MAIL.head(k)).not.toBeNull();
+  });
+
+  it("says when another call is needed", async () => {
+    for (let i = 0; i < 60; i++) await addMessage(`m${i}`, NOW - i);
+    expect(await emptyTrash(env, NOW + 1, 50, 3)).toEqual({ deleted: 50, more: true });
+    expect(await emptyTrash(env, NOW + 1, 50, 3)).toEqual({ deleted: 10, more: false });
+    expect(await count("SELECT count(*) n FROM messages")).toBe(0);
+  });
+
+  it("is an API call that fixes the moment on the server", async () => {
+    await addMessage("t", Date.now() - 1000);
+    const post = (body: unknown, cookie?: string) => api("/api/trash/empty", { method: "POST", body: JSON.stringify(body), cookie });
+    expect((await post({})).status).toBe(401);
+    const cookie = await loginAs();
+    expect((await post({ before: "soon" }, cookie)).status).toBe(400);
+    const r = await post({}, cookie);
+    expect(r.status).toBe(200);
+    const j = await r.json<{ deleted: number; more: boolean; before: number }>();
+    expect(j).toMatchObject({ deleted: 1, more: false });
+    // Mail trashed after that moment survives the follow-up calls.
+    await addMessage("after", j.before + 5);
+    expect(await (await post({ before: j.before }, cookie)).json()).toMatchObject({ deleted: 0, more: false });
   });
 });

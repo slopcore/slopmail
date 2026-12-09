@@ -59,6 +59,28 @@ async function deleteMessages(env: Env, msgs: PurgeRow[]): Promise<{ messages: n
   return { messages: msgs.length, uploads: upIds.length };
 }
 
+const TRASHED_SQL =
+  "SELECT id, r2_key, recipient_local, fts_rowid FROM messages WHERE trashed_at IS NOT NULL AND trashed_at < ? ORDER BY trashed_at ASC LIMIT ?";
+
+/**
+ * "Empty trash now": hard-deletes mail trashed before `before`, in rounds of `batch`, until it's gone or the D1 budget
+ * (3 calls a round) runs out. `more` says another call is needed. Mail trashed after `before` stays, so a click
+ * only removes what was in the trash when it was made.
+ */
+export async function emptyTrash(env: Env, before: number, batch = 50, maxD1Calls = 30): Promise<{ deleted: number; more: boolean }> {
+  let d1 = 0;
+  let deleted = 0;
+  while (d1 + 3 <= maxD1Calls) {
+    const msgs = (await env.DB.prepare(TRASHED_SQL).bind(before, batch).all<PurgeRow>()).results;
+    d1++;
+    if (msgs.length === 0) return { deleted, more: false };
+    deleted += (await deleteMessages(env, msgs)).messages;
+    d1 += 2;
+    if (msgs.length < batch) return { deleted, more: false };
+  }
+  return { deleted, more: true };
+}
+
 /**
  * Hard-deletes trashed mail (> 30 days) and spam (> 30 days since it was filed as spam), abandoned uploads (> 1 day, unattached) and expired
  * auth rows. R2 objects go first: if R2 fails we stop that phase with D1 untouched and retry next run.
@@ -82,7 +104,7 @@ export async function purge(env: Env, now: number, batch = 50, maxD1Calls = 40):
   const phases: [string, string, number][] = [
     [
       "messages",
-      "SELECT id, r2_key, recipient_local, fts_rowid FROM messages WHERE trashed_at IS NOT NULL AND trashed_at < ? ORDER BY trashed_at ASC LIMIT ?",
+      TRASHED_SQL,
       now - TRASH_RETENTION,
     ],
     [
