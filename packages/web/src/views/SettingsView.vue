@@ -5,6 +5,7 @@ import { ApiError } from "../api/client";
 import {
   deletePasskey,
   logout,
+  passkeyEnrollLink,
   passkeys as fetchPasskeys,
   removeAllowed,
   revokeSession,
@@ -64,6 +65,9 @@ watch(
 const passkeyList = ref<Passkey[]>([]);
 const sessionList = ref<SessionRow[]>([]);
 const passkeyError = ref("");
+const enrollLink = ref<{ url: string; expiresAt: number } | null>(null);
+const enrollBusy = ref(false);
+const enrollCopied = ref(false);
 const sessionError = ref("");
 const pushError = ref("");
 const push = ref<PushState>("unsupported");
@@ -132,6 +136,37 @@ async function refreshPush() {
     push.value = await pushState();
   } catch {
     // keep the last known state
+  }
+}
+
+async function makeEnrollLink() {
+  passkeyError.value = "";
+  enrollCopied.value = false;
+  enrollBusy.value = true;
+  try {
+    // Asked straight from the click: the browser needs the user's gesture.
+    const confirmed = await assertPasskey();
+    if (!confirmed.ok) {
+      passkeyError.value =
+        confirmed.reason === "cancelled" ? "Making a setup link needs a passkey to confirm it." : "Could not make a setup link.";
+      return;
+    }
+    const r = await passkeyEnrollLink(confirmed.proof);
+    enrollLink.value = { url: `${location.origin}/enroll#${r.token}`, expiresAt: r.expiresAt };
+  } catch {
+    passkeyError.value = "Could not make a setup link.";
+  } finally {
+    enrollBusy.value = false;
+  }
+}
+
+async function copyEnrollLink() {
+  if (!enrollLink.value) return;
+  try {
+    await navigator.clipboard.writeText(enrollLink.value.url);
+    enrollCopied.value = true;
+  } catch {
+    passkeyError.value = "Could not copy the link. Select it and copy it yourself.";
   }
 }
 
@@ -340,6 +375,16 @@ async function togglePush() {
             <button type="button" class="quiet danger icon-btn" :aria-label="`Delete passkey ${p.name || p.id}`" title="Delete passkey" @click="removePasskey(p)"><NavIcon name="trash" /></button>
           </li>
         </ul>
+        <div class="enroll-link">
+          <button type="button" :disabled="enrollBusy" @click="makeEnrollLink">Add a passkey on another device</button>
+          <template v-if="enrollLink">
+            <p class="meta">Open this link on the new device. It works once and expires at {{ when(enrollLink.expiresAt) }}. Anyone with it can add a passkey, so only send it to yourself.</p>
+            <div class="link-row">
+              <input type="text" readonly aria-label="Passkey setup link" :value="enrollLink.url" @focus="($event.target as HTMLInputElement).select()" />
+              <button type="button" @click="copyEnrollLink">{{ enrollCopied ? "Copied" : "Copy" }}</button>
+            </div>
+          </template>
+        </div>
       </section>
 
       <section aria-labelledby="s-se">
@@ -417,6 +462,9 @@ h3 { font-size: 0.9375rem; margin-block: 1rem 0.25rem; }
 .meta { color: var(--text-muted); font-size: 0.85rem; }
 .threshold { display: grid; gap: 0.25rem; margin-block: 0.5rem; }
 .error { color: var(--danger); }
+.enroll-link { margin-block-start: 0.75rem; }
+.link-row { display: flex; gap: 0.5rem; align-items: center; }
+.link-row input { flex: 1; min-inline-size: 0; }
 .themes { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
 .themes legend { padding: 0; margin-block-end: 0.25rem; }
 </style>
