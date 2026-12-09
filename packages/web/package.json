@@ -21,7 +21,7 @@
     "@playwright/test": "^1.65.2",
     "@vitejs/plugin-vue": "^6.0.0",
     "@vue/test-utils": "^2.4.0",
-    "happy-dom": "^20.0.0",
+    "happy-dom": "^21.0.4",
     "jsdom": "^31.0.1",
     "typescript": "^7.0.2",
     "vite": "^8.0.0",
