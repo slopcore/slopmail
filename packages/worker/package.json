@@ -10,7 +10,7 @@
   "dependencies": {
     "@simplewebauthn/server": "^14.0.0",
     "hono": "^4.0.0",
-    "postal-mime": "^2.0.0",
+    "postal-mime": "^4.2.1",
     "ulid": "^3.0.0"
   },
   "devDependencies": {
