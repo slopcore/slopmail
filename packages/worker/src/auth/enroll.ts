@@ -1,12 +1,12 @@
 import { randomToken, sha256Hex } from "../util/crypto";
 
-const TOKEN_TTL_MS = 60 * 60 * 1000;
+export const ENROLL_TOKEN_TTL_MS = 60 * 60 * 1000;
 
 export async function createEnrollToken(db: D1Database, now: number): Promise<string> {
   const token = randomToken(32);
   await db
     .prepare("INSERT INTO enroll_tokens (token_hash, expires_at) VALUES (?, ?)")
-    .bind(await sha256Hex(token), now + TOKEN_TTL_MS)
+    .bind(await sha256Hex(token), now + ENROLL_TOKEN_TTL_MS)
     .run();
   return token;
 }

@@ -269,6 +269,34 @@ describe("settings", () => {
     expect(list.passkeys.length).toBe(1);
   });
 
+  it("makes a one-time setup link only after a fresh passkey check", async () => {
+    const cookie = await loginAs();
+    const own = await env.DB.prepare("SELECT id FROM passkeys").first<{ id: string }>();
+    const link = (body?: unknown) =>
+      api("/api/settings/passkeys/enroll-link", { method: "POST", cookie, body: body === undefined ? undefined : JSON.stringify(body) });
+    const proof = async () => ({
+      challengeId: ((await (await post("/api/auth/login/options", {})).json()) as { challengeId: string }).challengeId,
+      response: { id: own!.id },
+    });
+    expect((await link()).status).toBe(403);
+    expect((await api("/api/settings/passkeys/enroll-link", { method: "POST", body: "{}" })).status).toBe(401);
+    vi.mocked(verifyAuthenticationResponse).mockResolvedValue({ verified: false } as never);
+    expect((await link(await proof())).status).toBe(403);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM enroll_tokens").first("n")).toBe(0);
+
+    vi.mocked(verifyAuthenticationResponse).mockResolvedValue({ verified: true, authenticationInfo: { newCounter: 0 } } as never);
+    const before = Date.now();
+    const r = await link(await proof());
+    expect(r.status).toBe(200);
+    const { token, expiresAt } = (await r.json()) as { token: string; expiresAt: number };
+    expect(expiresAt).toBeGreaterThanOrEqual(before + 60 * 60 * 1000);
+    // The token works with the normal enrol flow, once.
+    const opts = await post("/api/auth/enroll/options", { token });
+    expect(opts.status).toBe(200);
+    expect(await consumeEnrollToken(env.DB, token, Date.now())).toBe(true);
+    expect((await post("/api/auth/enroll/options", { token })).status).toBe(403);
+  });
+
   it("revoking the current session makes it 401", async () => {
     const cookie = await loginAs();
     const hash = await sha256Hex(cookie.split("=")[1]!);

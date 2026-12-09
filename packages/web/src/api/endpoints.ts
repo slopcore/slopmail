@@ -153,6 +153,9 @@ export const passkeys = () => api<{ passkeys: Passkey[] }>("/api/settings/passke
 /** The server wants a fresh passkey check (`assertPasskey`) with the delete, so a stolen session can't lock the owner out. */
 export const deletePasskey = (id: string, proof: PasskeyProof) =>
   api<{ ok: true }>(`/api/settings/passkeys/${encodeURIComponent(id)}`, { method: "DELETE", json: proof });
+/** A one-time passkey setup token for another device. Needs a fresh passkey check, like deletePasskey. */
+export const passkeyEnrollLink = (proof: PasskeyProof) =>
+  api<{ token: string; expiresAt: number }>("/api/settings/passkeys/enroll-link", { method: "POST", json: proof });
 export const sessions = () => api<{ sessions: SessionRow[] }>("/api/settings/sessions");
 export const revokeSession = (idHash: string) =>
   api<{ ok: true }>(`/api/settings/sessions/${encodeURIComponent(idHash)}`, { method: "DELETE" });

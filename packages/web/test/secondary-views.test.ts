@@ -15,6 +15,7 @@ const ep = vi.hoisted(() => ({
   reviewAddress: vi.fn(),
   passkeys: vi.fn(),
   deletePasskey: vi.fn(),
+  passkeyEnrollLink: vi.fn(),
   sessions: vi.fn(),
   revokeSession: vi.fn(),
   logout: vi.fn(),
@@ -298,6 +299,27 @@ describe("SettingsView", () => {
     await radio("system").setValue(true);
     expect(document.documentElement.style.colorScheme).toBe("light dark");
   });
+  it("makes a passkey setup link after a passkey check", async () => {
+    ep.passkeyEnrollLink.mockResolvedValue({ token: "tok123", expiresAt: Date.now() + 3600000 });
+    const { w } = await mountAt(SettingsView, "/settings#account");
+    await w.get('[data-section="account"] .enroll-link button').trigger("click");
+    await flushPromises();
+    expect(pk_.assertPasskey).toHaveBeenCalled();
+    expect(ep.passkeyEnrollLink).toHaveBeenCalledWith({ challengeId: "ch", response: {} });
+    expect((w.get('input[aria-label="Passkey setup link"]').element as HTMLInputElement).value).toBe(`${location.origin}/enroll#tok123`);
+    expect(w.text()).toContain("It works once");
+  });
+
+  it("makes no setup link when the passkey check is cancelled", async () => {
+    pk_.assertPasskey.mockResolvedValue({ ok: false, reason: "cancelled" });
+    const { w } = await mountAt(SettingsView, "/settings#account");
+    await w.get('[data-section="account"] .enroll-link button').trigger("click");
+    await flushPromises();
+    expect(ep.passkeyEnrollLink).not.toHaveBeenCalled();
+    expect(w.find('input[aria-label="Passkey setup link"]').exists()).toBe(false);
+    expect(w.text()).toContain("Making a setup link needs a passkey to confirm it.");
+  });
+
   it("explains the last-passkey 409", async () => {
     ep.deletePasskey.mockRejectedValue(new ApiError(409, "last_passkey"));
     const { w } = await mountAt(SettingsView, "/settings");
