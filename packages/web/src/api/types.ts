@@ -241,3 +241,25 @@ export interface SpamSender {
   markedSpam: number;
   markedNotSpam: number;
 }
+
+/** GET /api/usage: how much of the Cloudflare free plan is used (see packages/worker/src/usage/usage.ts). */
+export interface UsageItem {
+  id: string;
+  label: string;
+  used: number;
+  limit: number;
+  unit: "count" | "bytes";
+  period: "day" | "month" | "now";
+  scope: "account" | "install";
+  estimate?: boolean;
+  note?: string;
+}
+
+export interface UsageReport {
+  items: UsageItem[];
+  account: "ok" | "no_token" | "no_permission" | "error";
+  accountError: string | null;
+  fetchedAt: number;
+  dayResetsAt: number;
+  cliCommand: string;
+}

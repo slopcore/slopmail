@@ -11,6 +11,7 @@ import { decideSpam } from "../spam/decide";
 import { sendQuotaNotice } from "../spam/notice";
 import { bumpMailboxRevStmt } from "../api/rev";
 import { notifyHub } from "../live/hub";
+import { countAiCheckStmt } from "../usage/usage";
 
 export async function onStored(env: Env, _ctx: ExecutionContext, _messageId: string): Promise<void> {
   try {
@@ -81,6 +82,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
   if (!spam && rule.action === "tag" && rule.tagId) {
     stmts.push(env.DB.prepare("INSERT INTO message_tags (message_id, tag_id, received_at) VALUES (?, ?, ?)").bind(id, rule.tagId, now));
   }
+  if (decision.check === "checked" || decision.check === "failed") stmts.push(countAiCheckStmt(env.DB, now));
   stmts.push(bumpMailboxRevStmt(env.DB));
 
   try {

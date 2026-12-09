@@ -106,6 +106,13 @@ These are deferred items from the reviews. They're listed in git history and com
 - **Not yet verified live (self-update fix):** creating the account-owned token from the CLI; whether a Workers-Scripts-only token may add an `ai` binding (if not, the repair fails with a visible error and spam checking stays off); the `account_api_tokens` key in the token link (it's the documented key for account-token links, but user-token links may silently drop it). The created token also gets "Workers AI Read" when the account offers it, in case a script PUT with an `ai` binding needs it (the docs don't say).
 - **Not yet verified live:** the Cloudflare calls (settings bindings pass-through, assets upload session, script PUT, schedules PUT) are modelled on wrangler 4.171's own requests and covered by fake-API tests, but have not been run against a real account. Do a real OTA from one published version to the next before relying on it.
 
+## Settings → Usage (added 2026-12-09)
+
+- `GET /api/usage` (`packages/worker/src/usage/usage.ts`) reports free-plan usage, cached 5 min in `meta.usage_cache` (`POST /api/usage/refresh` at most every 30 s).
+- **Account-wide numbers** come from Cloudflare's GraphQL Analytics API with the install's `CF_UPDATE_TOKEN`, which needs "Account Analytics Read". The CLI adds that group to the token it creates, and swaps an older CLI-made token for one with it (new token saved before the old one is deleted). One query per product, so a failing one only hides its line.
+- **Without that permission** the tab shows this install's own numbers: spam checks today (counted in `meta.ai_checks_day` at ingest) times an estimated 9 neurons, the D1 size (`meta.size_after`) and the summed mail sizes.
+- **Not yet verified live:** the GraphQL dataset and field names (`aiInferenceAdaptiveGroups.sum.totalNeurons`, `workersInvocationsAdaptive`, `d1AnalyticsAdaptiveGroups`, `durableObjectsInvocationsAdaptiveGroups`, `r2OperationsAdaptiveGroups`, `r2StorageAdaptiveGroups`) and the "Account Analytics Read" permission group name.
+
 ## App icon badge (added 2026-12-06)
 
 - **Count:** `GET /api/badge` → `{unread}`: unread inbound inbox mail (not archived/trashed), capped at 999, read via the partial index `messages_unread_inbox` (migration 0002). `/api/notifications/latest` also returns `unread`, so a push costs no extra request.
