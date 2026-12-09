@@ -58,6 +58,27 @@ describe("EmailFrame, always loading a sender's images", () => {
     expect(loads(w)).toBe(true);
   });
 
+  it("offers to always load after loading by hand, then hides once saved", async () => {
+    const w = mount(EmailFrame, { props: { ...props, sender: "a@b.test" } });
+    await flushPromises();
+    await w.findAll("button")[0]!.trigger("click");
+    expect(loads(w)).toBe(true);
+    const b = w.get("button");
+    expect(b.text()).toBe("Always load");
+    await b.trigger("click");
+    await flushPromises();
+    expect(ep.allowImages).toHaveBeenCalledWith("a@b.test");
+    expect(w.find("button").exists()).toBe(false);
+    expect(loads(w)).toBe(true);
+  });
+
+  it("doesn't offer always after loading by hand without a trusted sender", async () => {
+    const w = mount(EmailFrame, { props: { ...props, sender: null } });
+    await w.get("button").trigger("click");
+    expect(loads(w)).toBe(true);
+    expect(w.find("button").exists()).toBe(false);
+  });
+
   it("neither offers nor honours it without a trusted sender", async () => {
     imageAllowed.value = ["a@b.test"];
     const w = mount(EmailFrame, { props: { ...props, sender: null } });
