@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
+import { ApiError } from "../api/client";
 import { thread as fetchThread, upload } from "../api/endpoints";
 import type { Me } from "../api/types";
 import NavIcon from "../components/NavIcon.vue";
@@ -19,6 +20,7 @@ import {
   type Draft,
 } from "../mail/compose";
 import { notice } from "../mail/notice";
+import { enqueue, getOutboxEntry, removeFromOutbox, type PendingFile } from "../mail/outbox";
 import { loadMessage } from "../mail/rawCache";
 import { getMe } from "../session";
 
@@ -33,12 +35,17 @@ const error = ref("");
 const retryable = ref(false);
 const busy = ref(false);
 const sent = ref(false);
-const pending = reactive<{ key: number; name: string; loaded: number; total: number; error?: string }[]>([]);
+// `file`: picked (or failed to upload) while offline; uploaded from the Outbox when the connection returns.
+const pending = reactive<{ key: number; name: string; loaded: number; total: number; error?: string; file?: PendingFile }[]>([]);
 let pendingKey = 0;
 let snapshot = "";
 const refs = { to: ref<InstanceType<typeof RecipientInput>>(), cc: ref<InstanceType<typeof RecipientInput>>(), bcc: ref<InstanceType<typeof RecipientInput>>() };
 const showCc = ref(false);
 const leaveDlg = ref<HTMLDialogElement>();
+const online = ref(navigator.onLine);
+const onOnline = () => (online.value = navigator.onLine);
+/** The Outbox entry being edited: replaced by this draft once it is sent or queued. */
+let fromOutbox: string | null = null;
 let leaveResolve: ((ok: boolean) => void) | null = null;
 
 const disabled = computed(() => me.value?.sendingEnabled === false);
@@ -47,7 +54,10 @@ const locked = computed(() => disabled.value || busy.value || retryable.value);
 const domain = computed(() => me.value?.domain ?? "");
 watch(() => draft.subject, (v) => { if (/[\r\n]/.test(v)) draft.subject = oneLine(v); });
 watch(() => draft.fromName, (v) => { if (/[\r\n]/.test(v)) draft.fromName = oneLine(v); });
-const snap = () => JSON.stringify([draft.fromLocal, draft.fromName, draft.to, draft.cc, draft.bcc, draft.subject, draft.text, draft.uploads.map((u) => u.id)]);
+const snap = () =>
+  JSON.stringify([draft.fromLocal, draft.fromName, draft.to, draft.cc, draft.bcc, draft.subject, draft.text, draft.uploads.map((u) => u.id), pending.map((p) => p.key)]);
+const deferred = () => pending.filter((p) => p.file);
+const deferredBytes = () => deferred().reduce((n, p) => n + p.total, 0);
 const dirty = computed(() => !sent.value && (snap() !== snapshot || pending.length > 0));
 
 let initGen = 0;
@@ -60,12 +70,22 @@ async function init() {
   retryable.value = false;
   sent.value = false;
   forwarding.value = false;
+  fromOutbox = null;
   try {
     me.value = await getMe();
     const mode = String(route.query.mode ?? "");
     const id = String(route.query.id ?? "");
     const tid = String(route.query.thread ?? "");
-    if ((mode === "reply" || mode === "replyAll" || mode === "forward") && id && tid) {
+    const ob = String(route.query.outbox ?? "");
+    if (ob) {
+      const e = await getOutboxEntry(ob);
+      if (!e) throw new Error("not in the Outbox");
+      if (mine !== initGen) return;
+      // A new clientId: the edited message is a new send (the old one was refused, so never went out).
+      Object.assign(draft, createDraft({ ...e.draft }));
+      for (const f of e.files) pending.push({ key: ++pendingKey, name: f.name, loaded: 0, total: f.blob.size, file: f });
+      fromOutbox = ob;
+    } else if ((mode === "reply" || mode === "replyAll" || mode === "forward") && id && tid) {
       const r = await fetchThread(tid);
       const meta = r.messages.find((m) => m.id === id);
       if (!meta) throw new Error("original not found");
@@ -85,14 +105,20 @@ async function init() {
 onMounted(() => {
   void init();
   window.addEventListener("beforeunload", onBeforeUnload);
+  window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOnline);
 });
-onBeforeUnmount(() => window.removeEventListener("beforeunload", onBeforeUnload));
+onBeforeUnmount(() => {
+  window.removeEventListener("beforeunload", onBeforeUnload);
+  window.removeEventListener("online", onOnline);
+  window.removeEventListener("offline", onOnline);
+});
 
 function onBeforeUnload(e: BeforeUnloadEvent) {
   if (dirty.value) e.preventDefault();
 }
 watch(
-  () => [route.path, route.query.mode, route.query.id, route.query.thread],
+  () => [route.path, route.query.mode, route.query.id, route.query.thread, route.query.outbox],
   () => {
     if (route.path === "/compose") void init();
   },
@@ -121,17 +147,22 @@ async function onFiles(e: Event) {
   input.value = "";
   error.value = "";
   for (const f of files) {
-    const inflight = pending.filter((p) => !p.error).length;
+    const inflight = pending.filter((p) => !p.error).length; // uploading or waiting for the connection
     if (draft.uploads.length + inflight >= MAX_UPLOADS) {
       error.value = `Too many attachments (limit ${MAX_UPLOADS}).`;
       break;
     }
-    if (totalUploadBytes(draft) + f.size > MAX_TOTAL_BYTES) {
+    if (totalUploadBytes(draft) + deferredBytes() + f.size > MAX_TOTAL_BYTES) {
       error.value = `${f.name} would exceed the total attachment limit of about 29 MB.`;
       continue;
     }
-    const p = reactive({ key: ++pendingKey, name: f.name, loaded: 0, total: f.size, error: undefined as string | undefined });
+    const p = reactive({ key: ++pendingKey, name: f.name, loaded: 0, total: f.size, error: undefined as string | undefined, file: undefined as PendingFile | undefined });
     pending.push(p);
+    const later = () => (p.file = { name: f.name, type: f.type, blob: f });
+    if (!navigator.onLine) {
+      later();
+      continue;
+    }
     const g = initGen; // a result for a draft that has since been replaced is dropped
     upload(f, (loaded, total) => {
       p.loaded = loaded;
@@ -143,9 +174,10 @@ async function onFiles(e: Event) {
         const i = pending.indexOf(p);
         if (i >= 0) pending.splice(i, 1);
       })
-      .catch(() => {
+      .catch((e: unknown) => {
         if (g !== initGen) return;
-        p.error = "Upload failed";
+        if (!(e instanceof ApiError) || e.status === 0) later();
+        else p.error = "Upload failed";
       });
   }
 }
@@ -169,24 +201,30 @@ async function doSend() {
   for (const r of [refs.to, refs.cc, refs.bcc]) r.value?.commit();
   error.value = "";
   retryable.value = false;
-  if (pending.some((p) => !p.error)) {
+  if (pending.some((p) => !p.error && !p.file)) {
     error.value = "Wait for attachments to finish uploading.";
     return;
   }
-  const bad = validateDraft(draft);
+  const files = deferred();
+  // Files still to upload count towards the attachment limits too.
+  const bad = validateDraft({ ...draft, uploads: [...draft.uploads, ...files.map((p) => ({ id: "", filename: p.name, size: p.total }))] });
   if (bad) {
     error.value = bad;
     return;
   }
   busy.value = true;
   try {
+    // Offline, or attachments waiting for the connection: straight to the Outbox.
+    if (files.length || !navigator.onLine) return await toOutbox();
     const out = await sendDraft(draft); // same draft object => same clientId on every retry
+    if (out.kind === "error" && out.offline) return await toOutbox();
     if (out.kind === "error") {
       error.value = out.message;
       retryable.value = out.retryable;
       return;
     }
     sent.value = true;
+    if (fromOutbox) void removeFromOutbox(fromOutbox);
     // A thread that was never stored doesn't exist, so land on the Sent list instead.
     await router.push(out.stored ? `/view/sent/thread/${encodeURIComponent(out.threadId)}` : "/view/sent");
     // Set after navigating: AppShell clears it on the next route change.
@@ -194,6 +232,20 @@ async function doSend() {
   } finally {
     busy.value = false;
   }
+}
+
+/** Queues the draft (same clientId, so a send that did reach the server isn't repeated) and leaves Compose. */
+async function toOutbox() {
+  try {
+    await enqueue(draft, deferred().map((p) => p.file!));
+  } catch {
+    error.value = "Couldn't save the message for sending later. Try again when you're online.";
+    return;
+  }
+  sent.value = true;
+  if (fromOutbox) void removeFromOutbox(fromOutbox);
+  await router.push("/view/inbox");
+  notice.value = "Saved to the Outbox. It will send when you're back online.";
 }
 </script>
 
@@ -241,7 +293,11 @@ async function doSend() {
             </li>
             <li v-for="p in pending" :key="p.key">
               {{ p.name }}
-              <template v-if="p.error">
+              <template v-if="p.file">
+                <span class="hint">uploads when you're online</span>
+                <button type="button" :aria-label="`Remove ${p.name}`" @click="dismissPending(p)">&times;</button>
+              </template>
+              <template v-else-if="p.error">
                 <span role="alert">{{ p.error }}</span>
                 <button type="button" :aria-label="`Dismiss ${p.name}`" @click="dismissPending(p)">&times;</button>
               </template>
@@ -250,6 +306,7 @@ async function doSend() {
           </ul>
         </div>
       </fieldset>
+      <p v-if="!online && !disabled" role="status" class="hint">You're offline. Send puts this in the Outbox, and it goes out when you're back online.</p>
       <p v-if="error" role="alert" class="err">{{ error }}</p>
       <div class="actions">
         <button type="submit" :disabled="disabled || busy"><NavIcon name="sent" />{{ busy ? "Sending…" : "Send" }}</button>

@@ -26,6 +26,7 @@ import AddressesView from "./AddressesView.vue";
 import TagsView from "./TagsView.vue";
 import UpdatePanel from "../components/UpdatePanel.vue";
 import { badgeSupported, refreshBadge } from "../push/badge";
+import { clearOutbox } from "../mail/outbox";
 import { setTheme, theme, type Theme } from "../theme";
 
 const themes: { value: Theme; label: string }[] = [
@@ -196,6 +197,8 @@ async function signOut() {
   } catch {
     // logout() clears client state regardless; leave for the login page
   }
+  // Unsent mail doesn't outlive signing out on this device (an expired session keeps it for after sign-in).
+  await clearOutbox();
   await toLogin();
 }
 

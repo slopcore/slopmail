@@ -120,9 +120,9 @@ export function replyDraft(
 
 export type SendOutcome =
   | { kind: "sent"; id: string; threadId: string; stored: boolean }
-  | { kind: "error"; message: string; retryable: boolean };
+  | { kind: "error"; message: string; retryable: boolean; offline?: boolean };
 
-/** Retryable: network failure, 5xx, 502. Everything else is shown to the user as-is. */
+/** Retryable: network failure (offline: true, the caller queues it in the Outbox), 5xx, 502. Everything else is shown to the user as-is. */
 export async function sendDraft(d: Draft): Promise<SendOutcome> {
   try {
     const r = await send({
@@ -140,7 +140,8 @@ export async function sendDraft(d: Draft): Promise<SendOutcome> {
     return { kind: "sent", id: r.id, threadId: r.threadId, stored: r.stored };
   } catch (e) {
     if (e instanceof ApiError) {
-      if (e.status === 0 || e.status >= 500) {
+      if (e.status === 0) return { kind: "error", retryable: true, offline: true, message: "Network error." };
+      if (e.status >= 500) {
         return { kind: "error", retryable: true, message: "Sending failed on the server. You can retry; it won't send twice." };
       }
       const msg: Record<number, string> = {
@@ -151,7 +152,7 @@ export async function sendDraft(d: Draft): Promise<SendOutcome> {
       };
       return { kind: "error", retryable: false, message: msg[e.status] ?? `Sending failed (${e.code}).` };
     }
-    return { kind: "error", retryable: true, message: "Network error. You can retry; it won't send twice." };
+    return { kind: "error", retryable: true, offline: true, message: "Network error." };
   }
 }
 

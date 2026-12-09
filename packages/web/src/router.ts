@@ -2,6 +2,7 @@ import { type RouteRecordRaw, createRouter, createWebHistory, type Router } from
 import { ApiError } from "./api/client";
 import { getMe } from "./session";
 import MailboxView from "./views/MailboxView.vue";
+import OutboxView from "./views/OutboxView.vue";
 import ComposeView from "./views/ComposeView.vue";
 import EnrollView from "./views/EnrollView.vue";
 import LoginView from "./views/LoginView.vue";
@@ -27,6 +28,7 @@ export const routes: RouteRecordRaw[] = [
   { path: "/message/:id", component: ThreadView },
   { path: "/search", component: SearchView },
   { path: "/compose", component: ComposeView },
+  { path: "/outbox", component: OutboxView },
   // Addresses and Tags used to be their own pages: old links and bookmarks land on their settings tabs.
   { path: "/addresses", redirect: { path: "/settings", hash: "#addresses" } },
   { path: "/tags", redirect: { path: "/settings", hash: "#tags" } },
