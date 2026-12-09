@@ -31,8 +31,8 @@ Run the tests (and typecheck for the package you changed) before committing.
 
 ## Commit messages decide releases
 
-**Every push to `main` can publish a new version to npm.** `.github/workflows/publish.yml` runs the tests,
-then `scripts/release/next-version.mjs` reads the commits since the last `v*` tag and takes the largest bump:
+**Every push to `main` can publish a new version to npm.** `.github/workflows/publish.yml` waits until `main`
+has had no pushes for an hour (so PRs merged close together make one release), runs the tests, then `scripts/release/next-version.mjs` reads the commits since the last `v*` tag and takes the largest bump:
 
 | Commit | Release |
 |---|---|
