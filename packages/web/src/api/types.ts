@@ -18,7 +18,8 @@ export interface ThreadSummary {
   hasAttachments: boolean;
   spamScore: number | null;
   sender?: { name: string | null; address: string };
-  logoDomain?: string | null;
+  /** Same-origin URL of the sender's picture (logo or Gravatar), when one may be shown. */
+  avatar?: string | null;
 }
 
 /** packages/worker/src/api/threads.ts */
@@ -42,7 +43,8 @@ export interface MessageMeta {
   spam: boolean;
   spamScore: number | null;
   spamCheck: "allowed" | "checked" | "failed" | "off" | null;
-  logoDomain?: string | null;
+  /** Same-origin URL of the sender's picture (logo or Gravatar), when one may be shown. */
+  avatar?: string | null;
 }
 
 /** GET /api/me (api/app.ts) */

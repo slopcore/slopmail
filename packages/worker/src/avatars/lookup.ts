@@ -1,10 +1,11 @@
-// Finds a domain's logo: its BIMI record first, then its website icon. The Worker fetches, never the browser.
+// Finds a domain's logo (its BIMI record, then its website icon) or a person's Gravatar. The Worker fetches, never
+// the browser.
 import { lookupDomains } from "./domain";
 
 export interface Logo {
   body: ArrayBuffer;
   type: string;
-  source: "bimi" | "icon";
+  source: "bimi" | "icon" | "gravatar";
 }
 
 const MAX_BYTES = 100 * 1024;
@@ -61,7 +62,7 @@ async function image(url: string, source: Logo["source"]): Promise<Logo | null> 
   const res = await get(url);
   const body = res && (await readCapped(res));
   const type = body && sniff(body);
-  if (!body || !type || (source === "bimi" && type !== "image/svg+xml")) return null;
+  if (!body || !type || (source === "bimi" && type !== "image/svg+xml") || (source === "gravatar" && type === "image/svg+xml")) return null;
   return { body, type, source };
 }
 
@@ -99,4 +100,9 @@ export async function findLogo(domain: string): Promise<Logo | null> {
     }
   }
   return null;
+}
+
+/** The Gravatar for an address hash (SHA-256), or null. d=404 makes "no Gravatar" a 404 rather than a stock image. */
+export function findGravatar(hash: string): Promise<Logo | null> {
+  return image(`https://gravatar.com/avatar/${hash}?s=128&d=404&r=g`, "gravatar");
 }

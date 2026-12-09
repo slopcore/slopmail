@@ -1,5 +1,5 @@
-import { logoDomain } from "../avatars/domain";
-import { cacheLogo } from "../avatars/store";
+import { addressHash, senderFace } from "../avatars/domain";
+import { cacheGravatar, cacheLogo } from "../avatars/store";
 import type { Env } from "../env";
 import { newId } from "../util/ids";
 import { notifyAll } from "../push/notify";
@@ -96,11 +96,15 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
 
   notifyHub(env, ctx);
 
-  // Fetched now rather than when the message is viewed, so the sender can't tell when it was read.
-  const logo = logoDomain({ direction: "in", fromAddr: p.fromAddr, spam, auth: p.auth }, env.DOMAIN);
-  if (logo) ctx.waitUntil(
-      cacheLogo(env, logo).catch((e) => {
-        console.error("logo lookup failed", e instanceof Error ? e.message : String(e));
+  // Fetched now rather than when the message is viewed, so the sender can't tell when it was read. Gravatar is only
+  // asked when the domain has no logo, so it hears about as few senders as possible.
+  const face = senderFace({ direction: "in", fromAddr: p.fromAddr, spam, auth: p.auth }, env.DOMAIN);
+  if (face) ctx.waitUntil(
+      (async () => {
+        if (face.domain && (await cacheLogo(env, face.domain))) return;
+        await cacheGravatar(env, await addressHash(face.address));
+      })().catch((e) => {
+        console.error("avatar lookup failed", e instanceof Error ? e.message : String(e));
       }),
     );
 

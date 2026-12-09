@@ -60,13 +60,13 @@ onBeforeUnmount(revokeEml);
 <template>
   <article class="card" :data-expanded="expanded">
     <button v-if="!expanded" type="button" class="summary" @click="emit('toggle')">
-      <SenderAvatar :name="meta.fromName" :address="meta.fromAddr" :logo-domain="meta.logoDomain" />
+      <SenderAvatar :name="meta.fromName" :address="meta.fromAddr" :avatar="meta.avatar" />
       <span class="who">{{ meta.fromName || meta.fromAddr }}</span>
       <time class="when" :datetime="new Date(meta.receivedAt).toISOString()">{{ date }}</time>
     </button>
     <template v-else>
       <header class="head">
-        <SenderAvatar class="face" :name="meta.fromName" :address="meta.fromAddr" :logo-domain="meta.logoDomain" />
+        <SenderAvatar class="face" :name="meta.fromName" :address="meta.fromAddr" :avatar="meta.avatar" />
         <dl>
           <div><dt>From</dt><dd>{{ from }}</dd></div>
           <div><dt>To</dt><dd>{{ meta.to.join(", ") }}</dd></div>

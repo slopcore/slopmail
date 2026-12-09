@@ -1,7 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isDomain, logoDomain, lookupDomains } from "../src/avatars/domain";
+import { addressHash, avatarUrl, isDomain, lookupDomains, senderFace } from "../src/avatars/domain";
 import { sniff } from "../src/avatars/lookup";
 import { handleEmail } from "../src/ingest/handler";
 import { parseForIndex } from "../src/ingest/parse";
@@ -9,6 +9,7 @@ import * as notify from "../src/push/notify";
 import { api, fakeEmail, loginAs } from "./helpers";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 4, 5, 6]);
 const pass = { direction: "in", fromAddr: "a@shop.example", spam: false, auth: { dmarc: "pass" } };
 
 const eml = (headers: string[], from = "Shop <a@shop.example>") =>
@@ -35,6 +36,8 @@ function stubWeb() {
 beforeEach(async () => {
   vi.spyOn(notify, "notifyAll").mockResolvedValue(undefined);
   await env.MAIL.delete("avatars/shop.example");
+  await env.MAIL.delete(`avatars/people/${await addressHash("a@shop.example")}`);
+  await env.MAIL.delete(`avatars/people/${await addressHash("pal@gmail.com")}`);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -42,14 +45,26 @@ afterEach(() => {
 });
 
 describe("logo rules", () => {
-  it("needs an incoming, authenticated, non-spam message from a company domain", () => {
-    expect(logoDomain(pass, "me.test")).toBe("shop.example");
-    expect(logoDomain({ ...pass, auth: { dmarc: "fail" } }, "me.test")).toBeNull();
-    expect(logoDomain({ ...pass, auth: null }, "me.test")).toBeNull();
-    expect(logoDomain({ ...pass, spam: true }, "me.test")).toBeNull();
-    expect(logoDomain({ ...pass, direction: "out" }, "me.test")).toBeNull();
-    expect(logoDomain({ ...pass, fromAddr: "pal@gmail.com" }, "me.test")).toBeNull();
-    expect(logoDomain({ ...pass, fromAddr: "x@me.test" }, "me.test")).toBeNull();
+  it("needs an incoming, authenticated, non-spam message from someone else's domain", () => {
+    expect(senderFace(pass, "me.test")).toEqual({ address: "a@shop.example", domain: "shop.example" });
+    expect(senderFace({ ...pass, auth: { dmarc: "fail" } }, "me.test")).toBeNull();
+    expect(senderFace({ ...pass, auth: null }, "me.test")).toBeNull();
+    expect(senderFace({ ...pass, spam: true }, "me.test")).toBeNull();
+    expect(senderFace({ ...pass, direction: "out" }, "me.test")).toBeNull();
+    expect(senderFace({ ...pass, fromAddr: "x@me.test" }, "me.test")).toBeNull();
+  });
+  it("gives mailbox-provider senders a Gravatar only", () =>
+    expect(senderFace({ ...pass, fromAddr: "Pal@Gmail.com" }, "me.test")).toEqual({ address: "pal@gmail.com", domain: null }));
+  it("hashes the address as Gravatar does", async () => {
+    // Gravatar's documented example: SHA-256 of "myemailaddress@example.com".
+    expect(await addressHash(" MyEmailAddress@example.com ")).toBe("84059b07d4be67b806386c0aad8070a23f18836bbaae342275dc0a83414c32ee");
+  });
+  it("builds the picture URL from the address hash and domain", async () => {
+    const h = await addressHash("a@shop.example");
+    expect(h).toMatch(/^[0-9a-f]{64}$/);
+    expect(await avatarUrl({ address: "a@shop.example", domain: "shop.example" })).toBe(`/api/avatars/${h}?domain=shop.example`);
+    expect(await avatarUrl({ address: "a@shop.example", domain: null })).toBe(`/api/avatars/${h}`);
+    expect(await avatarUrl(null)).toBeNull();
   });
   it("accepts hostnames only", () => {
     for (const bad of ["127.0.0.1", "localhost", "a.com:8080", "a.com/x", "-a.com", "a..com"]) expect(isDomain(bad), bad).toBe(false);
@@ -100,8 +115,10 @@ describe("trusted authentication results", () => {
     expect((await authOf(eml([cf("pass", "other.example")]))).dmarc).toBe("none"));
 });
 
-describe("logo storage", () => {
-  const get = async () => api("/api/avatars/shop.example", { cookie: await loginAs() });
+describe("picture storage", () => {
+  const url = async (address = "a@shop.example", domain: string | null = "shop.example") =>
+    `/api/avatars/${await addressHash(address)}${domain ? `?domain=${domain}` : ""}`;
+  const get = async (path?: string) => api(path ?? (await url()), { cookie: await loginAs() });
 
   it("is fetched at delivery and served from R2 as an inert image", async () => {
     const web = stubWeb();
@@ -120,6 +137,33 @@ describe("logo storage", () => {
     await deliver(eml([cf("fail")]));
     expect(web).not.toHaveBeenCalled();
   });
+  it("doesn't ask Gravatar when the domain has a logo", async () => {
+    const web = stubWeb();
+    await deliver(eml([cf("pass")]));
+    expect(web.mock.calls.map(([u]) => String(u)).some((u) => u.includes("gravatar"))).toBe(false);
+  });
+  it("falls back to the sender's Gravatar when the domain has no logo", async () => {
+    const hash = await addressHash("a@shop.example");
+    const web = vi.fn(async (input: RequestInfo | URL) =>
+      String(input) === `https://gravatar.com/avatar/${hash}?s=128&d=404&r=g` ? new Response(JPEG) : new Response(null, { status: 404 }),
+    );
+    vi.stubGlobal("fetch", web);
+    await deliver(eml([cf("pass")]));
+    const r = await get();
+    expect(r.status).toBe(200);
+    expect(r.headers.get("Content-Type")).toBe("image/jpeg");
+  });
+  it("gives a mailbox-provider sender their Gravatar, asking nothing of the provider", async () => {
+    const hash = await addressHash("pal@gmail.com");
+    const web = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).startsWith(`https://gravatar.com/avatar/${hash}?`) ? new Response(JPEG) : new Response(null, { status: 404 }),
+    );
+    vi.stubGlobal("fetch", web);
+    await deliver(eml([cf("pass", "gmail.com")], "Pal <pal@gmail.com>"));
+    expect(web).toHaveBeenCalledTimes(1);
+    const r = await get(await url("pal@gmail.com", null));
+    expect(r.status).toBe(200);
+  });
   it("viewing never fetches", async () => {
     const web = stubWeb();
     const unknown = await get();
@@ -127,11 +171,22 @@ describe("logo storage", () => {
     expect(unknown.headers.get("Cache-Control")).toBe("no-store");
     expect(web).not.toHaveBeenCalled();
   });
-  it("lets the browser remember that a domain has none", async () => {
+  it("waits for the Gravatar lookup when the domain has no logo", async () => {
     await env.MAIL.put("avatars/shop.example", new ArrayBuffer(0));
+    const r = await get();
+    expect(r.status).toBe(404);
+    expect(r.headers.get("Cache-Control")).toBe("no-store");
+  });
+  it("lets the browser remember that a sender has none", async () => {
+    await env.MAIL.put("avatars/shop.example", new ArrayBuffer(0));
+    await env.MAIL.put(`avatars/people/${await addressHash("a@shop.example")}`, new ArrayBuffer(0));
     const r = await get();
     expect(r.status).toBe(404);
     expect(r.headers.get("Cache-Control")).toContain("max-age");
   });
-  it("needs a session", async () => expect((await api("/api/avatars/shop.example")).status).toBe(401));
+  it("rejects anything but a hash and a hostname", async () => {
+    expect((await get("/api/avatars/shop.example")).status).toBe(400);
+    expect((await get(`/api/avatars/${"a".repeat(64)}?domain=127.0.0.1`)).status).toBe(400);
+  });
+  it("needs a session", async () => expect((await api(await url())).status).toBe(401));
 });

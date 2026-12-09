@@ -1,4 +1,4 @@
-import { logoDomain } from "../avatars/domain";
+import { avatarUrl, senderFace } from "../avatars/domain";
 
 export type SpamCheck = "allowed" | "checked" | "failed" | "off";
 
@@ -20,8 +20,8 @@ export interface ThreadSummary {
   spamScore: number | null;
   /** Who the row's avatar stands for: the newest incoming message's sender, else the newest message's. */
   sender: { name: string | null; address: string };
-  /** Set when that sender's logo may be shown (see avatars/domain.ts). */
-  logoDomain: string | null;
+  /** Where that sender's picture is served from, when one may be shown (see avatars/domain.ts). */
+  avatar: string | null;
 }
 
 export interface MessageMeta {
@@ -44,7 +44,7 @@ export interface MessageMeta {
   spam: boolean;
   spamScore: number | null;
   spamCheck: SpamCheck | null;
-  logoDomain: string | null;
+  avatar: string | null;
 }
 
 export interface Where {
@@ -115,7 +115,7 @@ interface MsgRow {
   auth_results: string | null;
 }
 
-function avatarOf(r: MsgRow, ownDomain: string): Pick<ThreadSummary, "sender" | "logoDomain"> {
+async function avatarOf(r: MsgRow, ownDomain: string): Promise<Pick<ThreadSummary, "sender" | "avatar">> {
   let auth: { dmarc?: string } | null = null;
   try {
     auth = r.auth_results ? JSON.parse(r.auth_results) : null;
@@ -124,7 +124,7 @@ function avatarOf(r: MsgRow, ownDomain: string): Pick<ThreadSummary, "sender" | 
   }
   return {
     sender: { name: r.from_name, address: r.from_addr },
-    logoDomain: logoDomain({ direction: r.direction, fromAddr: r.from_addr, spam: r.spam === 1, auth }, ownDomain),
+    avatar: await avatarUrl(senderFace({ direction: r.direction, fromAddr: r.from_addr, spam: r.spam === 1, auth }, ownDomain)),
   };
 }
 
@@ -328,7 +328,7 @@ export async function listThreadSummaries(
       tagIds: (tagsBy.get(thread_id) ?? []).sort(),
       hasAttachments: list.some((r) => r.has_attachments === 1),
       spamScore: list.reduce<number | null>((mx, r) => (r.spam === 1 && r.spam_score !== null && (mx === null || r.spam_score > mx) ? r.spam_score : mx), null),
-      ...avatarOf(list.find((r) => r.direction === "in") ?? latest, opts.ownDomain ?? ""),
+      ...(await avatarOf(list.find((r) => r.direction === "in") ?? latest, opts.ownDomain ?? "")),
     });
   }
   return { threads, nextCursor };
@@ -418,7 +418,7 @@ export async function listMessageSummaries(
       tagIds: (tagsBy.get(r.id) ?? []).sort(),
       hasAttachments: r.has_attachments === 1,
       spamScore: r.spam === 1 ? r.spam_score : null,
-      ...avatarOf(r, opts.ownDomain ?? ""),
+      ...(await avatarOf(r, opts.ownDomain ?? "")),
     });
   }
   return { threads, nextCursor };

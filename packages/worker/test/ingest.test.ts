@@ -36,7 +36,9 @@ beforeEach(async () => {
   await env.DB.exec("DELETE FROM meta WHERE key LIKE 'spam_%'");
   vi.restoreAllMocks();
   notifyAll = vi.spyOn(notify, "notifyAll").mockResolvedValue(undefined);
-  vi.spyOn(logos, "cacheLogo").mockResolvedValue(undefined); // no real lookups for the fixtures' domains
+  // no real lookups for the fixtures' senders
+  vi.spyOn(logos, "cacheLogo").mockResolvedValue(false);
+  vi.spyOn(logos, "cacheGravatar").mockResolvedValue(false);
   for (const k of await r2Keys()) await env.MAIL.delete(k);
 });
 
