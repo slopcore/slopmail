@@ -74,7 +74,9 @@ function stripTags(htmlIn: string): string {
     .replace(/</g, " ");
 }
 
-const MAX_HEADER_FALLBACK = 64 * 1024;
+/** How much of a message the header-only index reads. */
+export const HEAD_BYTES = 64 * 1024;
+const MAX_HEADER_FALLBACK = HEAD_BYTES;
 
 function headerBlock(raw: ArrayBuffer): Uint8Array {
   const b = new Uint8Array(raw);
@@ -144,8 +146,12 @@ function minimal(): ParsedIndex {
   };
 }
 
-export async function parseForIndex(raw: ArrayBuffer, maxBytes: number): Promise<ParsedIndex> {
-  let headersOnly = raw.byteLength > maxBytes;
+/**
+ * `raw` may be just the start of the message (at least HEAD_BYTES) when `totalSize`, the full size, is over
+ * `maxBytes`: only the header block is parsed then.
+ */
+export async function parseForIndex(raw: ArrayBuffer, maxBytes: number, totalSize = raw.byteLength): Promise<ParsedIndex> {
+  let headersOnly = totalSize > maxBytes;
   let email: Email;
   try {
     email = await PostalMime.parse(headersOnly ? headerBlock(raw) : raw);

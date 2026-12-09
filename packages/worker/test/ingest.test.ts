@@ -151,6 +151,24 @@ describe("handleEmail", () => {
     expect((await env.MAIL.head(m[0].r2_key))!.size).toBe(bytes.length);
   }, 60_000);
 
+  it("streams a large message with an attachment to R2 byte for byte", async () => {
+    const head = "Message-ID: <big-att@example.com>\r\nFrom: a@example.com\r\nTo: me@example.test\r\nSubject: big attachment\r\n" +
+      "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nsee attached\r\n" +
+      "--b\r\nContent-Type: application/octet-stream; name=\"big.bin\"\r\nContent-Transfer-Encoding: base64\r\n\r\n";
+    const line = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3\r\n";
+    const body = head + line.repeat(Math.ceil((2 * 1024 * 1024) / line.length)) + "--b--\r\n";
+    const bytes = new TextEncoder().encode(body);
+    await deliver(fakeEmail(bytes));
+    const m = await rows("SELECT * FROM messages");
+    expect(m).toHaveLength(1);
+    expect(m[0].subject).toBe("big attachment");
+    expect(m[0].has_attachments).toBe(1);
+    expect(m[0].size).toBe(bytes.length);
+    const stored = new Uint8Array(await (await env.MAIL.get(m[0].r2_key))!.arrayBuffer());
+    expect(stored.length).toBe(bytes.length);
+    expect(stored.every((b, i) => b === bytes[i])).toBe(true);
+  }, 60_000);
+
   it("still stores mail when the rule lookup throws", async () => {
     const realPrepare = env.DB.prepare.bind(env.DB);
     const spy = vi.spyOn(env.DB, "prepare").mockImplementationOnce(() => {

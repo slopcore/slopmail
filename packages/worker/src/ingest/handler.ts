@@ -3,7 +3,7 @@ import { cacheGravatar, cacheLogo } from "../avatars/store";
 import type { Env } from "../env";
 import { newId } from "../util/ids";
 import { notifyAll } from "../push/notify";
-import { parseForIndex } from "./parse";
+import { HEAD_BYTES, parseForIndex } from "./parse";
 import { getOrCreateRule, normaliseLocal, type AddressRule } from "./rules";
 import { resolveThreadId } from "./thread";
 import { insertMessageStmts } from "./store";
@@ -43,12 +43,26 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
   }
 
   // Store first: raw bytes hit R2 before anything else that can fail.
-  const buf = await new Response(message.raw).arrayBuffer();
   const id = newId();
   const key = `raw/${id}.eml`;
-  await env.MAIL.put(key, buf);
+  const maxBytes = Number(env.INDEX_MAX_BYTES);
+  const size = message.rawSize;
+  let indexBytes: ArrayBuffer;
+  if (size > maxBytes) {
+    // Large mail (big attachments, up to Email Routing's 25 MiB) is piped straight to R2 instead of being copied into
+    // the Worker: buffering ~20 MiB costs more CPU than the Free plan's 10 ms, and a Worker that runs out fails the
+    // delivery with a temporary error, so the sender retries for days before bouncing. Only the header block is read
+    // back, since that is all the index uses for messages this big.
+    await env.MAIL.put(key, message.raw.pipeThrough(new FixedLengthStream(size)));
+    const head = await env.MAIL.get(key, { range: { offset: 0, length: HEAD_BYTES } });
+    if (!head) throw new Error(`stored message ${key} not readable`);
+    indexBytes = await head.arrayBuffer();
+  } else {
+    indexBytes = await new Response(message.raw).arrayBuffer();
+    await env.MAIL.put(key, indexBytes);
+  }
 
-  const p = await parseForIndex(buf, Number(env.INDEX_MAX_BYTES));
+  const p = await parseForIndex(indexBytes, maxBytes, size);
   const threadId = await resolveThreadId(env.DB, { inReplyTo: p.inReplyTo, references: p.references });
 
   const decision = await decideSpam(env, {
@@ -66,7 +80,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
   const stmts = insertMessageStmts(env, {
     id,
     key,
-    size: buf.byteLength,
+    size,
     now,
     local,
     threadId,
