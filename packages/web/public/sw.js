@@ -87,7 +87,19 @@ self.addEventListener("fetch", (event) => {
         return res;
       })(),
     );
+    return;
   }
+
+  // Everything else (logo, icons, manifest): the network, or the precached copy when offline.
+  event.respondWith(
+    (async () => {
+      try {
+        return await fetch(req);
+      } catch {
+        return (await caches.match(req)) || Response.error();
+      }
+    })(),
+  );
 });
 
 /** { items, unread, threading }; unread is null when unknown (offline, signed out, older Worker). */
@@ -182,4 +194,136 @@ self.addEventListener("notificationclick", (event) => {
       await self.clients.openWindow(url);
     })(),
   );
+});
+
+/* Outbox: mail sent while offline waits in IndexedDB (src/mail/outbox.ts) and goes out when the connection returns.
+   A Background Sync event (Chromium) flushes it here, so it goes even with the app closed. Keep the names, the entry
+   shape and the error handling in step with src/mail/outbox.ts. */
+const OUTBOX_DB = "slopmail";
+const OUTBOX_STORE = "outbox";
+const OUTBOX_LOCK = "slopmail-outbox";
+const OUTBOX_SYNC = "slopmail-outbox";
+
+function idbReq(r) {
+  return new Promise((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+async function outboxDb() {
+  const open = self.indexedDB.open(OUTBOX_DB, 1);
+  open.onupgradeneeded = () => {
+    if (!open.result.objectStoreNames.contains(OUTBOX_STORE)) open.result.createObjectStore(OUTBOX_STORE, { keyPath: "clientId" });
+  };
+  return idbReq(open);
+}
+
+function outboxOp(db, mode, fn) {
+  return idbReq(fn(db.transaction(OUTBOX_STORE, mode).objectStore(OUTBOX_STORE)));
+}
+
+const outboxRefusal = {
+  400: "Rejected as invalid. Check the addresses and attachments (an attachment uploaded over a day ago has expired).",
+  404: "The message you're replying to no longer exists.",
+  409: "Sending isn't set up for this domain.",
+  413: "The message is too large to send.",
+};
+
+/** "sent", "stop" (offline or signed out: try later) or "next". */
+async function outboxSendOne(db, e) {
+  let status = 0;
+  try {
+    while (e.files.length) {
+      const f = e.files[0];
+      const res = await fetch("/api/uploads", {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "X-Slopmail": "1", "X-Filename": encodeURIComponent(f.name), "Content-Type": f.type || "application/octet-stream" },
+        body: f.blob,
+      });
+      if (!res.ok) {
+        status = res.status;
+        throw new Error("upload");
+      }
+      const r = await res.json();
+      e.draft.uploads.push({ id: r.id, filename: r.filename, size: r.size });
+      e.files.shift();
+      await outboxOp(db, "readwrite", (s) => s.put(e));
+    }
+    const d = e.draft;
+    const body = {
+      fromLocal: d.fromLocal,
+      to: d.to,
+      cc: d.cc,
+      bcc: d.bcc,
+      subject: d.subject,
+      text: d.text,
+      uploadIds: d.uploads.map((u) => u.id),
+      clientId: e.clientId,
+    };
+    if (d.fromName) body.fromName = d.fromName;
+    if (d.replyToMessageId) body.replyToMessageId = d.replyToMessageId;
+    const res = await fetch("/api/send", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-Slopmail": "1", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      status = res.status;
+      throw new Error("send");
+    }
+    await outboxOp(db, "readwrite", (s) => s.delete(e.clientId));
+    return "sent";
+  } catch {
+    if (status === 0 || status === 401) return "stop";
+    if (status >= 500 || status === 429) {
+      e.attempts++;
+      e.nextAt = Date.now() + Math.min(3600000, 30000 * 2 ** Math.max(0, e.attempts - 1));
+      e.error = "The server couldn't send it. It will try again.";
+    } else {
+      e.state = "failed";
+      e.error = outboxRefusal[status] || "Sending failed (" + status + ").";
+    }
+    await outboxOp(db, "readwrite", (s) => s.put(e));
+    return "next";
+  }
+}
+
+/** Rejects when it stopped early (offline), so Background Sync tries again later. */
+async function flushOutbox() {
+  const db = await outboxDb();
+  const now = Date.now();
+  const all = await outboxOp(db, "readonly", (s) => s.getAll());
+  const due = all.filter((e) => e.state === "queued" && e.nextAt <= now).sort((a, b) => a.createdAt - b.createdAt);
+  let sent = 0;
+  let stopped = false;
+  for (const e of due) {
+    const step = await outboxSendOne(db, e);
+    if (step === "sent") sent++;
+    if (step === "stop") {
+      stopped = true;
+      break;
+    }
+  }
+  try {
+    const all = await self.clients.matchAll({ type: "window" });
+    for (const c of all) c.postMessage({ type: "outbox-changed" });
+  } catch {
+    // no open windows
+  }
+  if (sent > 0) await notify(sent === 1 ? "Message sent" : sent + " messages sent", { body: "From your Outbox", tag: "outbox", icon: "/icons/icon-192.png", badge: BADGE_ICON, data: { url: "/view/sent" } });
+  if (stopped) throw new Error("outbox: offline");
+}
+
+async function syncOutbox() {
+  const locks = self.navigator && self.navigator.locks;
+  // ifAvailable: if an open tab is already flushing, leave it to the tab.
+  if (locks) return locks.request(OUTBOX_LOCK, { ifAvailable: true }, (l) => (l ? flushOutbox() : undefined));
+  return flushOutbox();
+}
+
+self.addEventListener("sync", (event) => {
+  if (event.tag === OUTBOX_SYNC) event.waitUntil(syncOutbox());
 });

@@ -8,6 +8,7 @@ import { useMedia } from "../composables/useMedia";
 import { rowDrag, type DropTarget } from "../mail/drag";
 import { tagsChanged } from "../mail/events";
 import { notice } from "../mail/notice";
+import { outbox, startOutbox, stopOutbox } from "../mail/outbox";
 import { folderCounts, startSync, stopSync } from "../mail/sync";
 import NavIcon from "./NavIcon.vue";
 import ToastHost from "./ToastHost.vue";
@@ -41,7 +42,7 @@ function openMenu() {
 // On a phone's top-level screens (not with a message open), a swipe in from the left edge opens the menu.
 // This also stops iOS sliding the whole app back to the previous page there.
 const onTopLevel = computed(
-  () => (route.path.startsWith("/view/") && !route.params.id) || route.path === "/settings" || route.path === "/search",
+  () => (route.path.startsWith("/view/") && !route.params.id) || route.path === "/settings" || route.path === "/search" || route.path === "/outbox",
 );
 useEdgeSwipe(computed(() => !wide.value && onTopLevel.value), openMenu);
 
@@ -59,12 +60,14 @@ const loadTags = () => void fetchTags().then((r) => (tagList.value = r.tags)).ca
 
 onMounted(() => {
   startSync();
+  startOutbox();
   loadTags();
 });
 watch(tagsChanged, loadTags);
 
 onBeforeUnmount(() => {
   stopSync();
+  stopOutbox();
 });
 
 function formatCount(n: number): string {
@@ -143,6 +146,10 @@ function search() {
       <router-link to="/view/sent">
         <NavIcon name="sent" />Sent
         <span v-if="folderCounts.sent > 0" class="unread-count" :aria-label="`${formatCount(folderCounts.sent)} unread`">{{ formatCount(folderCounts.sent) }}</span>
+      </router-link>
+      <router-link v-if="outbox.length" to="/outbox">
+        <NavIcon name="outbox" />Outbox
+        <span class="unread-count" :aria-label="`${outbox.length} waiting to send`">{{ outbox.length }}</span>
       </router-link>
       <router-link to="/view/archive" v-bind="dropOn('archive')">
         <NavIcon name="archive" />Archive
