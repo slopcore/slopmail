@@ -6,6 +6,7 @@ import { MAX_THREADS_PAGE, chunk, decodeCursor, listMessageSummaries, listThread
 import { readThreading } from "../badge";
 import { bumpMailboxRevStmt } from "../rev";
 import { getExecutionCtx, notifyHub } from "../../live/hub";
+import { emptyTrash } from "../../cron/purge";
 
 export const mailboxRoutes = new Hono<AppEnv>();
 
@@ -209,6 +210,21 @@ mailboxRoutes.patch("/messages", async (c) => {
   const updated = res.slice(0, updateCount).reduce((n, r) => n + (r.meta.changes ?? 0), 0);
   notifyHub(c.env, getExecutionCtx(c));
   return c.json({ updated });
+});
+
+/**
+ * Deletes forever everything that was in the trash when the owner asked. The first call fixes that moment and returns
+ * it as `before`; a large trash takes several calls, each passing `before` back, while `more` is true.
+ */
+mailboxRoutes.post("/trash/empty", async (c) => {
+  const b = await body(c);
+  const now = Date.now();
+  const given = b?.before;
+  if (given !== undefined && (typeof given !== "number" || !Number.isFinite(given))) return bad(c);
+  const before = Math.min(given ?? now, now);
+  const r = await emptyTrash(c.env, before + 1);
+  if (r.deleted) notifyHub(c.env, getExecutionCtx(c));
+  return c.json({ ...r, before });
 });
 
 mailboxRoutes.post("/messages/tags", async (c) => {

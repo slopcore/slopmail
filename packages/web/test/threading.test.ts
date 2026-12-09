@@ -33,6 +33,7 @@ const ep = vi.hoisted(() => ({
   spamAllowList: vi.fn(),
   removeAllowed: vi.fn(),
   savePreferences: vi.fn(),
+  emptyTrash: vi.fn(),
 }));
 vi.mock("../src/api/endpoints", () => ep);
 
@@ -253,6 +254,47 @@ describe("MailboxView unthreaded mode", () => {
     const after = w.findAll(".row");
     expect(after[0]!.classes()).not.toContain("unread");
     expect(after[1]!.classes()).toContain("unread");
+  });
+});
+
+describe("MailboxView empty trash", () => {
+  async function mountTrash() {
+    ep.threads.mockResolvedValue({ threads: [row({ threadId: "t1", latestId: "m1", subject: "Gone" })], nextCursor: null });
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/view/:view", component: MailboxView }] });
+    await router.push("/view/trash");
+    await router.isReady();
+    const w = mount(MailboxView, { global: { plugins: [router] } });
+    mounted.push(w);
+    await flushPromises();
+    return w;
+  }
+
+  it("asks first, then deletes and reloads the list", async () => {
+    const w = await mountTrash();
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal("confirm", confirm);
+    ep.emptyTrash.mockResolvedValue(1);
+    await w.get('button[data-action="empty-trash"]').trigger("click");
+    expect(ep.emptyTrash).not.toHaveBeenCalled();
+    ep.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    await w.get('button[data-action="empty-trash"]').trigger("click");
+    await flushPromises();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(ep.emptyTrash).toHaveBeenCalledTimes(1);
+    expect(w.findAll(".row")).toHaveLength(0);
+    expect(w.get('button[data-action="empty-trash"]').attributes("disabled")).toBeDefined();
+    vi.unstubAllGlobals();
+  });
+
+  it("is only in the trash", async () => {
+    ep.threads.mockResolvedValue({ threads: [], nextCursor: null });
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/view/:view", component: MailboxView }] });
+    await router.push("/view/inbox");
+    await router.isReady();
+    const w = mount(MailboxView, { global: { plugins: [router] } });
+    mounted.push(w);
+    await flushPromises();
+    expect(w.find('button[data-action="empty-trash"]').exists()).toBe(false);
   });
 });
 
