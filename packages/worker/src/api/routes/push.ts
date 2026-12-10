@@ -33,15 +33,15 @@ pushRoutes.post("/push/unsubscribe", async (c) => {
 /** App icon badge count (Badging API). */
 pushRoutes.get("/badge", async (c) => c.json({ unread: await unreadCount(c.env.DB) }));
 
-/** Per-folder and per-tag unread counts, with cheap ?since=<rev> short-circuit. */
+/** Per-folder and per-tag unread counts, with cheap ?since=<rev> short-circuit. `topics` always comes back (see live/topics.ts). */
 pushRoutes.get("/counts", async (c) => {
-  const { rev, threading } = await readMailboxMeta(c.env.DB);
+  const { rev, threading, topics } = await readMailboxMeta(c.env.DB);
   const sinceRaw = c.req.query("since");
   if (sinceRaw !== undefined && /^\d+$/.test(sinceRaw) && Number(sinceRaw) === rev) {
-    return c.json({ rev, changed: false });
+    return c.json({ rev, changed: false, topics });
   }
   const counts = await folderUnreadCounts(c.env.DB, threading);
-  return c.json({ rev, changed: true, threading, counts });
+  return c.json({ rev, changed: true, threading, counts, topics });
 });
 
 pushRoutes.get("/notifications/latest", async (c) => {

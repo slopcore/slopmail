@@ -47,6 +47,7 @@ vi.mock("../src/auth/passkey", () => pk_);
 import { ApiError } from "../src/api/client";
 import SearchView from "../src/views/SearchView.vue";
 import TagsView from "../src/views/TagsView.vue";
+import { notifyTagsChanged } from "../src/mail/events";
 import AddressesView from "../src/views/AddressesView.vue";
 import SettingsView from "../src/views/SettingsView.vue";
 
@@ -195,6 +196,14 @@ describe("TagsView", () => {
     await w.find("li form").trigger("submit");
     await flushPromises();
     expect(w.find('[role="alert"]').text()).toBe("A tag with that name already exists");
+  });
+  it("reloads when tags change on another device", async () => {
+    const { w } = await mountAt(TagsView, "/tags");
+    expect(w.text()).toContain("Shopping");
+    ep.tags.mockResolvedValue({ tags: [{ id: "g1", name: "Shopping", color: null }, { id: "g2", name: "Travel", color: null }] });
+    notifyTagsChanged();
+    await flushPromises();
+    expect(w.text()).toContain("Travel");
   });
   it("confirms before deleting", async () => {
     ep.deleteTag.mockResolvedValue({ ok: true });

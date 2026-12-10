@@ -1,3 +1,5 @@
+import { topicRevs, type LiveTopic } from "../live/topics";
+
 /** Prepared statement to atomically bump meta.mailbox_rev (include in a D1 batch on mailbox mutations). */
 export function bumpMailboxRevStmt(db: D1Database): D1PreparedStatement {
   return db.prepare(
@@ -6,10 +8,10 @@ export function bumpMailboxRevStmt(db: D1Database): D1PreparedStatement {
   );
 }
 
-/** Reads mailbox_rev and threading from meta in a single D1 query. */
-export async function readMailboxMeta(db: D1Database): Promise<{ rev: number; threading: boolean }> {
+/** Reads mailbox_rev, threading and the live topic revisions from meta in a single D1 query. */
+export async function readMailboxMeta(db: D1Database): Promise<{ rev: number; threading: boolean; topics: Record<LiveTopic, number> }> {
   const { results } = await db
-    .prepare("SELECT key, value FROM meta WHERE key IN ('mailbox_rev', 'threading')")
+    .prepare("SELECT key, value FROM meta WHERE key IN ('mailbox_rev', 'threading') OR key LIKE 'rev:%'")
     .all<{ key: string; value: string }>();
   let rev = 1;
   let threading = true;
@@ -21,5 +23,5 @@ export async function readMailboxMeta(db: D1Database): Promise<{ rev: number; th
       threading = row.value !== "0";
     }
   }
-  return { rev, threading };
+  return { rev, threading, topics: topicRevs(results) };
 }

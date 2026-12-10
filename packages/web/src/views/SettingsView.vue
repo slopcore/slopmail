@@ -19,7 +19,7 @@ import type { AllowedSender, Passkey, SessionRow, SpamSettings } from "../api/ty
 import { clearSession, getMe, setThreading, threading } from "../session";
 import { assertPasskey } from "../auth/passkey";
 import { imageAllowed, loadImageAllowed, stopLoadingImages } from "../mail/imageAllow";
-import { notifyMailboxChanged } from "../mail/events";
+import { liveSignals, notifyMailboxChanged } from "../mail/events";
 import { disablePush, enablePush, pushState, type PushState } from "../push/subscribe";
 import NavIcon from "../components/NavIcon.vue";
 import SpamKnowledge from "../components/SpamKnowledge.vue";
@@ -119,6 +119,22 @@ onMounted(async () => {
     version.value = m.value.version;
     vapid.value = m.value.vapidPublicKey;
   }
+});
+
+// Another device changed spam settings, passkeys or sessions: show the new state without a reload.
+watch(liveSignals.spam, async () => {
+  try {
+    spam.value = await spamSettings();
+    thresholdPct.value = Math.round(spam.value.threshold * 100);
+  } catch {
+    // keep what is shown
+  }
+  await reloadAllowed();
+});
+watch(liveSignals.account, async () => {
+  const [p, s] = await Promise.allSettled([fetchPasskeys(), fetchSessions()]);
+  if (p.status === "fulfilled") passkeyList.value = p.value.passkeys;
+  if (s.status === "fulfilled") sessionList.value = s.value.sessions;
 });
 
 /** Push cleanup needs a valid session, so it runs first. Best effort: the server prunes dead endpoints. */

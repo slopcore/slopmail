@@ -15,6 +15,7 @@ import { pushRoutes } from "./routes/push";
 import { updateRoutes } from "./routes/update";
 import { usageRoutes } from "./routes/usage";
 import { readThreading } from "./badge";
+import { liveTopics } from "../live/topics";
 
 export type AppEnv = { Bindings: Env; Variables: { sessionId?: string } };
 
@@ -23,6 +24,8 @@ export function buildApp(): Hono<AppEnv> {
   // Order matters: CSRF first, then session. Both cover every /api/* path.
   app.use("/api/*", requireCsrf);
   app.use("/api/*", requireSession);
+  // Runs after the route: bumps the revision of whatever a write changed and tells other open clients.
+  app.use("/api/*", liveTopics);
 
   app.get("/api/health", (c) => c.json({ ok: true, version: c.env.SLOPMAIL_VERSION }));
   app.get("/api/me", async (c) =>

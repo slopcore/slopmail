@@ -58,7 +58,7 @@ describe("GET /api/counts, /api/badge, and /api/notifications/latest", () => {
     const r = await api("/api/counts", { cookie });
     expect(r.status).toBe(200);
     const body = await r.json();
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       rev: 8,
       changed: true,
       threading: true,
@@ -91,7 +91,7 @@ describe("GET /api/counts, /api/badge, and /api/notifications/latest", () => {
 
     const r = await api("/api/counts", { cookie });
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({
+    expect(await r.json()).toMatchObject({
       rev: 8,
       changed: true,
       threading: false,
@@ -131,7 +131,7 @@ describe("GET /api/counts, /api/badge, and /api/notifications/latest", () => {
     const unchanged = await api(`/api/counts?since=${rev1}`, { cookie, env: wrappedEnv });
     expect(unchanged.status).toBe(200);
     const unchangedBody = (await unchanged.json()) as Record<string, unknown>;
-    expect(unchangedBody).toEqual({ rev: rev1, changed: false });
+    expect(unchangedBody).toMatchObject({ rev: rev1, changed: false });
     expect("counts" in unchangedBody).toBe(false);
     // 1 call for session check + 1 call for meta lookup = 2 calls (no batch count queries)
     expect(calls()).toBe(2);
