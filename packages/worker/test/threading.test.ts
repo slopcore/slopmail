@@ -43,7 +43,7 @@ describe("threading preference, unthreaded listing/search, and single-message re
   it("PUT /api/settings/preferences persists threading, updates /api/me, bumps mailbox_rev, and rejects invalid bodies", async () => {
     const cookie = await loginAs();
     const before = await readMailboxMeta(env.DB);
-    expect(before).toEqual({ rev: 1, threading: true });
+    expect(before).toMatchObject({ rev: 1, threading: true });
 
     const off = await api("/api/settings/preferences", {
       method: "PUT",
@@ -57,7 +57,7 @@ describe("threading preference, unthreaded listing/search, and single-message re
     expect(meOff.threading).toBe(false);
 
     const afterOff = await readMailboxMeta(env.DB);
-    expect(afterOff).toEqual({ rev: 2, threading: false });
+    expect(afterOff).toMatchObject({ rev: 2, threading: false });
 
     const on = await api("/api/settings/preferences", {
       method: "PUT",
@@ -66,7 +66,7 @@ describe("threading preference, unthreaded listing/search, and single-message re
     });
     expect(on.status).toBe(200);
     expect(await on.json()).toEqual({ threading: true });
-    expect(await readMailboxMeta(env.DB)).toEqual({ rev: 3, threading: true });
+    expect(await readMailboxMeta(env.DB)).toMatchObject({ rev: 3, threading: true });
 
     for (const badBody of ["{}", '{"threading":"false"}', '{"threading":0}', "not-json"]) {
       const r = await api("/api/settings/preferences", {

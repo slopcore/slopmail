@@ -1,8 +1,8 @@
 import { ref } from "vue";
-import type { CountsResponse, FolderCounts } from "../api/types";
+import type { CountsResponse, FolderCounts, TopicRevs } from "../api/types";
 import { clearBadge, closeAllNotifications, setBadge } from "../push/badge";
 import { setThreading } from "../session";
-import { notifyMailboxChanged } from "./events";
+import { notifyLive, notifyMailboxChanged } from "./events";
 import { setFaviconCount } from "./favicon";
 
 const emptyCounts = (): FolderCounts => ({ inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} });
@@ -19,6 +19,8 @@ let generation = 0;
 let ws: WebSocket | null = null;
 let everOpened = false;
 let currentRev: number | null = null;
+/** Last topic revisions seen; null until the first answer, which only sets the baseline (views load on mount). */
+let currentTopics: TopicRevs | null = null;
 let reconnectDelay = RECONNECT_MIN_MS;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -188,6 +190,7 @@ async function fetchCounts(force: boolean, notify: boolean, gen: number): Promis
   if (!res.ok) return false;
   const body = (await res.json().catch(() => null)) as CountsResponse | null;
   if (gen !== generation || !body || typeof body.rev !== "number") return false;
+  applyTopics(body.topics);
   if (!body.changed) {
     currentRev = body.rev;
     return true;
@@ -203,6 +206,17 @@ async function fetchCounts(force: boolean, notify: boolean, gen: number): Promis
     notifyMailboxChanged();
   }
   return true;
+}
+
+/** Signals every topic whose revision moved since the last answer (another device, or this one, changed it). */
+function applyTopics(topics: TopicRevs | undefined): void {
+  if (!topics || typeof topics !== "object") return;
+  const prev = currentTopics;
+  currentTopics = { ...topics };
+  if (!prev) return;
+  for (const [topic, rev] of Object.entries(topics)) {
+    if (typeof rev === "number" && rev !== prev[topic]) notifyLive(topic);
+  }
 }
 
 export function syncNow(opts?: { force?: boolean; notify?: boolean }): Promise<void> {
@@ -267,6 +281,7 @@ export function stopSync(): void {
   clearTimers();
   everOpened = false;
   currentRev = null;
+  currentTopics = null;
   reconnectDelay = RECONNECT_MIN_MS;
   inflight = null;
   pendingAgain = false;

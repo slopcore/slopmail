@@ -156,6 +156,39 @@ describe("live sync controller", () => {
     sync.stopSync();
   });
 
+  it("signals only the topics whose revision moved, and not on the first answer", async () => {
+    const counts = { inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} };
+    const base = { tags: 1, addresses: 1, images: 1, spam: 1, account: 1 };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonRes({ rev: 5, changed: true, threading: true, counts, topics: base }))
+      .mockResolvedValueOnce(jsonRes({ rev: 5, changed: false, topics: { ...base, tags: 2, images: 3 } }))
+      .mockResolvedValueOnce(jsonRes({ rev: 5, changed: false, topics: { ...base, tags: 2, images: 3, future: 9 } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { sync, events } = await loadSync();
+    const before = Object.fromEntries(Object.entries(events.liveSignals).map(([k, r]) => [k, r.value]));
+    sync.startSync();
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = FakeWebSocket.instances[0]!;
+    ws.emitOpen();
+    const now = () => Object.fromEntries(Object.entries(events.liveSignals).map(([k, r]) => [k, r.value]));
+    expect(now()).toEqual(before);
+
+    // A label added on another device: the hub says "update", the answer carries the new revisions.
+    ws.emitMessage({ type: "update" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(now()).toEqual({ ...before, tags: before.tags! + 1, images: before.images! + 1 });
+    expect(events.tagsChanged.value).toBe(before.tags! + 1);
+
+    // Nothing moved (an unknown topic is ignored).
+    ws.emitMessage({ type: "update" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(now()).toEqual({ ...before, tags: before.tags! + 1, images: before.images! + 1 });
+
+    sync.stopSync();
+  });
+
   it("on 401 from /api/counts, closes WebSocket, stops timers, resets counts, title, and clears badge", async () => {
     const fetchMock = vi
       .fn()

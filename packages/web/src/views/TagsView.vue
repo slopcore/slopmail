@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from "vue";
+import { nextTick, onMounted, ref, watch } from "vue";
 import { ApiError } from "../api/client";
 import NavIcon from "../components/NavIcon.vue";
 import { createTag, deleteTag, renameTag, tags as fetchTags } from "../api/endpoints";
 import type { Tag } from "../api/types";
-import { notifyTagsChanged } from "../mail/events";
+import { notifyTagsChanged, tagsChanged } from "../mail/events";
 
 const list = ref<Tag[]>([]);
 const error = ref("");
@@ -32,6 +32,31 @@ onMounted(async () => {
   loaded.value = true;
 });
 
+// Bumped by each edit made here, so a reload asked for before it can't undo it.
+let edits = 0;
+/** Tells other tag lists on screen; this one already shows the change. */
+function changed() {
+  edits++;
+  notifyTagsChanged();
+  ownBump = tagsChanged.value;
+}
+let ownBump = -1;
+
+// Tags changed on another device. A rename in progress stays open unless its tag is gone.
+watch(tagsChanged, async (v) => {
+  if (v === ownBump) return;
+  const before = edits;
+  let fresh: Tag[];
+  try {
+    fresh = (await fetchTags()).tags;
+  } catch {
+    return;
+  }
+  if (before !== edits) return;
+  list.value = fresh;
+  if (editing.value && !list.value.some((t) => t.id === editing.value)) editing.value = null;
+});
+
 async function add() {
   const name = newName.value.trim();
   if (!name) return;
@@ -42,7 +67,7 @@ async function add() {
     sort();
     newName.value = "";
     newColor.value = "";
-    notifyTagsChanged();
+    changed();
   } catch (e) {
     fail(e);
   }
@@ -63,7 +88,7 @@ async function saveEdit(t: Tag) {
     list.value = list.value.map((x) => (x.id === tag.id ? tag : x));
     sort();
     editing.value = null;
-    notifyTagsChanged();
+    changed();
   } catch (e) {
     fail(e);
   }
@@ -85,7 +110,7 @@ async function confirmDelete() {
   try {
     await deleteTag(t.id);
     list.value = list.value.filter((x) => x.id !== t.id);
-    notifyTagsChanged();
+    changed();
   } catch (e) {
     fail(e);
   }

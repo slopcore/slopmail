@@ -4,7 +4,7 @@ import { ApiError } from "../api/client";
 import { addresses as fetchAddresses, reviewAddress, setAddressRule, tags as fetchTags } from "../api/endpoints";
 import type { AddressRow, Tag } from "../api/types";
 import RuleDialog from "../components/RuleDialog.vue";
-import { tagsChanged } from "../mail/events";
+import { liveSignals, tagsChanged } from "../mail/events";
 
 const rows = ref<AddressRow[]>([]);
 const tagList = ref<Tag[]>([]);
@@ -45,6 +45,8 @@ onMounted(() => {
   loadTags();
 });
 watch(tagsChanged, loadTags);
+// Rules changed on another device (or a tag they used was deleted).
+watch(liveSignals.addresses, () => void load(false));
 watch(unreviewed, () => {
   next.value = null;
   void load(false);

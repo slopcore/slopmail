@@ -67,9 +67,12 @@ export interface FolderCounts {
   tags: Record<string, number>;
 }
 
+/** Revisions of the non-mail parts of the app another device can change (worker src/live/topics.ts). */
+export type TopicRevs = Partial<Record<string, number>>;
+
 export type CountsResponse =
-  | { rev: number; changed: false }
-  | { rev: number; changed: true; threading: boolean; counts: FolderCounts };
+  | { rev: number; changed: false; topics?: TopicRevs }
+  | { rev: number; changed: true; threading: boolean; counts: FolderCounts; topics?: TopicRevs };
 
 /** GET /api/threads */
 export interface ThreadsPage {

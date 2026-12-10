@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onMounted, ref, watch } from "vue";
 import { allowAddress, forgetSpamSender, removeTrusted, spamSenders, trustedRecipients } from "../api/endpoints";
 import type { SpamSender } from "../api/types";
+import { liveSignals } from "../mail/events";
 
 // What the spam check goes on (packages/worker/src/spam/decide.ts), and the controls to correct it.
 const emit = defineEmits<{ allowed: [] }>();
@@ -40,6 +41,8 @@ onMounted(async () => {
   await Promise.all([loadSenders(), loadTrusted()]);
   loaded.value = true;
 });
+// Marking mail as spam or not spam on any device changes what the check knows.
+watch(liveSignals.spam, () => void Promise.all([loadSenders(), loadTrusted()]));
 
 const allow = (address: string) =>
   run(async () => {
