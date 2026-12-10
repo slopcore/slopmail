@@ -97,6 +97,19 @@ test("search stays usable in the top bar at 200% text on a phone", async ({ page
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
 });
 
+test("a short folder doesn't scroll on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.goto("/view/inbox");
+  await page.waitForLoadState("networkidle");
+  const sizes = await page.evaluate(() => {
+    const doc = document.scrollingElement!;
+    const main = document.querySelector(".main")!;
+    return { doc: doc.scrollHeight - doc.clientHeight, main: main.scrollHeight - main.clientHeight };
+  });
+  expect(sizes).toEqual({ doc: 0, main: 0 });
+});
+
 test("wordmark shows beside the logo on wide screens only", async ({ page }) => {
   await mockApi(page);
   await page.setViewportSize({ width: 1280, height: 800 });
