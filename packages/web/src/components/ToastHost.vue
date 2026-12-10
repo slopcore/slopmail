@@ -41,7 +41,7 @@ onBeforeUnmount(stop);
 </script>
 
 <template>
-  <div role="region" aria-label="Notifications">
+  <div role="region" aria-label="Notifications" class="host">
     <!-- Always in the page so screen readers hear what goes into it. -->
     <p class="sr-only" aria-live="polite" aria-atomic="true">{{ toast ? `${toast.message}${toast.undo ? ". Undo available" : ""}` : "" }}</p>
     <div v-if="toast" ref="box" class="toast" popover="manual" @pointerenter="hover(true)" @pointerleave="hover(false)" @focusin="focus(true)" @focusout="focus(false)">
@@ -53,6 +53,12 @@ onBeforeUnmount(stop);
 </template>
 
 <style scoped>
+/* Out of the page flow: in flow, the hidden live region sat just below the screen-high shell and made the
+   whole page scroll a little, so the message list could slide up under the header on phones. */
+.host {
+  position: fixed;
+  inset: 0 auto auto 0;
+}
 .toast {
   position: fixed;
   inset: auto 0.75rem calc(0.75rem + var(--safe-bottom)) 0.75rem;
