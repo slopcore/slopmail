@@ -276,8 +276,9 @@ async function tag(add?: string, remove?: string) {
 .thread > :not(.card, dialog) { margin-inline: var(--space); }
 .back { justify-content: start; }
 h1 { font-size: clamp(0.9rem, 0.8rem + 0.4vw, 1.15rem); line-height: 1.6; margin: 0.5rem 0 0.75rem; overflow-wrap: anywhere; }
-h1:focus { outline: none; }
-h1:focus-visible { outline: 2px solid var(--focus); }
+/* The heading is focused in code when a thread opens (so screen readers announce it), never by Tab.
+   Browsers still treat that as :focus-visible after a key press, so don't draw a ring on it at all. */
+h1:focus, h1:focus-visible { outline: none; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; margin-block-end: 0.75rem; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: -0.25rem 0 0.75rem; padding: 0; }
 .chip { display: inline-flex; align-items: center; gap: 0.25rem; border: 1px solid currentColor; color: var(--accent-2); padding: 0 0.25rem 0 0.5rem; }
