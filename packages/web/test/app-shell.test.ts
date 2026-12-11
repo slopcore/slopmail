@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 
 describe("app shell brand", () => {
-  it("shows the envelope logo and SLOPMAIL wordmark in the top bar, with chrome scanlines on bar and nav", async () => {
+  it("shows the envelope logo in the top bar, with chrome scanlines on bar and nav", async () => {
     const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/view/:view", component: blank }] });
     await router.push("/view/inbox");
     await router.isReady();
@@ -53,6 +53,25 @@ describe("app shell brand", () => {
     expect(startSync).toHaveBeenCalledTimes(1);
     w.unmount();
     expect(stopSync).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the mail domain instead of the slopmail name in the top bar on wide screens", async () => {
+    const mm = vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/view/:view", component: blank }] });
+    await router.push("/view/inbox");
+    await router.isReady();
+    const Root = defineComponent({ render: () => h(AppShell, null, { default: () => h(RouterView) }) });
+    const w = mount(Root, { global: { plugins: [router] } });
+    await flushPromises();
+    const brand = w.find("header.top a.brand");
+    expect(brand.find(".wordmark").text()).toBe("example.test");
+    expect(brand.attributes("aria-label")).toBe("example.test inbox");
+    expect(brand.attributes("title")).toBe("example.test");
+    expect(w.find("header.top").text()).not.toContain("slopmail");
+    w.unmount();
+    mm.mockRestore();
   });
 
   it("renders unread counters for all folders and tags when > 0, hides when 0, and formats >= 999 as 999+", async () => {
