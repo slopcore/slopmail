@@ -278,3 +278,33 @@ export interface UsageReport {
   dayResetsAt: number;
   cliCommand: string;
 }
+
+/** GET /api/domain: DNS deliverability checks for the install's domain (see packages/worker/src/domain/checks.ts). */
+export type CheckStatus = "pass" | "warn" | "fail" | "info";
+
+export interface RecordFix {
+  type: "TXT" | "MX" | "CNAME";
+  name: string;
+  value: string;
+  priority?: number;
+  replaces?: string;
+}
+
+export type FixStep = string | { code: string };
+
+export interface DomainCheck {
+  id: string;
+  label: string;
+  about: string;
+  status: CheckStatus;
+  summary: string;
+  found: string[];
+  fix: { steps: FixStep[]; records: RecordFix[] } | null;
+}
+
+export interface DomainReport {
+  domain: string;
+  sendingEnabled: boolean;
+  checkedAt: number;
+  checks: DomainCheck[];
+}

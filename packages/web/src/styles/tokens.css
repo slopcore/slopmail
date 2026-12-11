@@ -19,6 +19,9 @@
   --on-accent: light-dark(#ffffff, #12001a);
   --shadow: light-dark(rgb(124 77 219 / 0.28), rgb(160 107 255 / 0.32));
   --danger: light-dark(#c0213f, #ff6b8b);
+  /* check results (Settings › Domain): passing and needs-attention */
+  --ok: light-dark(#1f6f3f, #5ee08f);
+  --warn: light-dark(#8a5300, #ffc14d);
   /* sender avatars: an initial in --on-accent on one of these, or a logo on --logo-bg (logos assume white) */
   --avatar-1: light-dark(#b5179e, #ff4df0);
   --avatar-2: light-dark(#006b80, #35e8ff);

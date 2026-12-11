@@ -1,0 +1,195 @@
+{
+  "domain": "example.test",
+  "sendingEnabled": true,
+  "checkedAt": 1797019200000,
+  "checks": [
+    {
+      "id": "mx",
+      "label": "MX",
+      "about": "Where other servers deliver mail for your domain.",
+      "status": "pass",
+      "summary": "Mail for this domain is delivered to Cloudflare Email Routing.",
+      "found": [
+        "MX 10 route1.mx.cloudflare.net",
+        "MX 20 route2.mx.cloudflare.net",
+        "MX 30 route3.mx.cloudflare.net"
+      ],
+      "fix": null
+    },
+    {
+      "id": "spf",
+      "label": "SPF",
+      "about": "Which servers may send mail as your domain.",
+      "status": "warn",
+      "summary": "It ends in ?all, which tells receivers to ignore SPF failures.",
+      "found": [
+        "TXT v=spf1 include:_spf.mx.cloudflare.net include:mailgun.org ?all"
+      ],
+      "fix": {
+        "steps": [
+          "In the Cloudflare dashboard, open your domain, then DNS › Records.",
+          "Edit the TXT record that starts with v=spf1 so it reads:"
+        ],
+        "records": [
+          {
+            "type": "TXT",
+            "name": "example.test",
+            "value": "v=spf1 include:_spf.mx.cloudflare.net include:mailgun.org ~all",
+            "replaces": "v=spf1 include:_spf.mx.cloudflare.net include:mailgun.org ?all"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dkim",
+      "label": "DKIM",
+      "about": "A signature on mail you send, proving it came from you and wasn't changed.",
+      "status": "fail",
+      "summary": "Resend's DKIM key is missing, so mail you send isn't signed and is likely to land in spam or be rejected.",
+      "found": [],
+      "fix": {
+        "steps": [
+          "On a computer with Node.js 20 or later, run npx slopmail@latest example.test and choose to set up sending with Resend. It adds Resend's records to Cloudflare for you.",
+          "Or copy the records from the Resend dashboard (Domains › your domain) into Cloudflare's DNS › Records page."
+        ],
+        "records": []
+      }
+    },
+    {
+      "id": "dmarc",
+      "label": "DMARC",
+      "about": "What receivers should do with mail that fails SPF and DKIM.",
+      "status": "warn",
+      "summary": "DMARC is in monitor-only mode (p=none): mail that fakes your domain is still delivered, and BIMI logos won't show.",
+      "found": [
+        "TXT _dmarc.example.test v=DMARC1; p=none; rua=mailto:dmarc-reports@example.test"
+      ],
+      "fix": {
+        "steps": [
+          "First make sure the DKIM check above passes, or your own mail could go to spam.",
+          "In the Cloudflare dashboard, open your domain, then DNS › Records.",
+          "Edit the TXT record so it reads:",
+          "Once you're happy nothing legitimate is caught, you can go further with p=reject."
+        ],
+        "records": [
+          {
+            "type": "TXT",
+            "name": "_dmarc.example.test",
+            "value": "v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@example.test",
+            "replaces": "v=DMARC1; p=none; rua=mailto:dmarc-reports@example.test"
+          }
+        ]
+      }
+    },
+    {
+      "id": "return_path",
+      "label": "Return path",
+      "about": "Resend's bounce address (send.your domain), so SPF passes for mail you send.",
+      "status": "fail",
+      "summary": "Resend's MX record is missing on send.example.test, so SPF won't pass for mail you send and bounces are lost.",
+      "found": [
+        "TXT send.example.test v=spf1 include:amazonses.com ~all"
+      ],
+      "fix": {
+        "steps": [
+          "On a computer with Node.js 20 or later, run npx slopmail@latest example.test and choose to set up sending with Resend. It adds Resend's records to Cloudflare for you.",
+          "Or add this on Cloudflare's DNS › Records page (the region in the MX value must match the one the Resend dashboard shows; us-east-1 is the default):"
+        ],
+        "records": [
+          {
+            "type": "MX",
+            "name": "send.example.test",
+            "value": "feedback-smtp.us-east-1.amazonses.com",
+            "priority": 10
+          }
+        ]
+      }
+    },
+    {
+      "id": "dnssec",
+      "label": "DNSSEC",
+      "about": "Signs your DNS so records can't be forged.",
+      "status": "info",
+      "summary": "DNSSEC is off. It's optional, but it stops attackers forging your MX and other records.",
+      "found": [],
+      "fix": {
+        "steps": [
+          "In the Cloudflare dashboard, open your domain, then DNS › Settings, and choose Enable DNSSEC.",
+          "If your domain is registered with Cloudflare, that's all. Otherwise Cloudflare shows a DS record: add it at your registrar."
+        ],
+        "records": []
+      }
+    },
+    {
+      "id": "mta_sts",
+      "label": "MTA-STS",
+      "about": "Makes servers use verified encryption when delivering to you.",
+      "status": "info",
+      "summary": "MTA-STS isn't set up. It's optional: it makes other servers use an encrypted, verified connection when they deliver to you.",
+      "found": [],
+      "fix": {
+        "steps": [
+          "MTA-STS needs a small web page at https://mta-sts.example.test/.well-known/mta-sts.txt. The simplest home for it is a Cloudflare Worker.",
+          "In the Cloudflare dashboard, go to Compute (Workers) › Create › Start with Hello World, name it mta-sts, then Edit code and replace it with:",
+          {
+            "code": "export default {\n  fetch: () => new Response(`version: STSv1\nmode: enforce\nmx: route1.mx.cloudflare.net\nmx: route2.mx.cloudflare.net\nmx: route3.mx.cloudflare.net\nmax_age: 604800\\n`, { headers: { \"content-type\": \"text/plain\" } }),\n};"
+          },
+          "Deploy, then in the Worker's Settings › Domains & Routes, add the custom domain mta-sts.example.test.",
+          "Then add this TXT record on the DNS › Records page. Change the id (any letters and digits) whenever you change the policy:"
+        ],
+        "records": [
+          {
+            "type": "TXT",
+            "name": "_mta-sts.example.test",
+            "value": "v=STSv1; id=2026121101"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tls_rpt",
+      "label": "TLS-RPT",
+      "about": "Daily reports of encryption problems delivering to you.",
+      "status": "info",
+      "summary": "TLS reporting isn't set up. It's optional: senders email you a daily report of encryption problems delivering to you.",
+      "found": [],
+      "fix": {
+        "steps": [
+          "In the Cloudflare dashboard, open your domain, then DNS › Records.",
+          "Choose Add record and enter:",
+          "Reports go to tls-reports@ at your domain, so they arrive in slopmail."
+        ],
+        "records": [
+          {
+            "type": "TXT",
+            "name": "_smtp._tls.example.test",
+            "value": "v=TLSRPTv1; rua=mailto:tls-reports@example.test"
+          }
+        ]
+      }
+    },
+    {
+      "id": "bimi",
+      "label": "BIMI",
+      "about": "Shows your logo next to your mail in supporting inboxes.",
+      "status": "info",
+      "summary": "BIMI isn't set up. It's optional, and needs DMARC enforced (p=quarantine or reject) first.",
+      "found": [],
+      "fix": {
+        "steps": [
+          "Make a square SVG of your logo in the SVG Tiny PS format (most design tools can export it; search “BIMI SVG converter”) and host it on an https URL.",
+          "In the Cloudflare dashboard, open your domain, then DNS › Records.",
+          "Choose Add record and enter:",
+          "Gmail and Apple Mail only show the logo with a mark certificate (VMC or CMC) from a certificate authority, added as a=; other providers such as Yahoo and Fastmail show it without one."
+        ],
+        "records": [
+          {
+            "type": "TXT",
+            "name": "default._bimi.example.test",
+            "value": "v=BIMI1; l=https://example.test/logo.svg"
+          }
+        ]
+      }
+    }
+  ]
+}
