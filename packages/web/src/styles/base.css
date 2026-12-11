@@ -56,6 +56,31 @@ body {
   overflow-wrap: break-word;
 }
 
+/*
+ * The installed iOS app (26+) blurs the strip behind the status bar unless WebKit finds a fixed or sticky,
+ * full-width (>= 90%), opaque box at the top centre of the page, 4px down; it then paints that box's
+ * background-color there instead. The sticky header alone wasn't enough on a real iPhone, so this fixed
+ * strip gives WebKit a box it accepts from the first paint, on every screen (sign-in included).
+ * It paints nothing: background-clip: text with no text draws no background, but WebKit reads the
+ * declared background-color of a box over 10px tall without looking at pixels. No backdrop-filter, or
+ * WebKit falls back to the page colour. pointer-events: none keeps it from swallowing taps on the header.
+ * How WebKit picks the box: https://github.com/rexdotsh/ios-pwa-top-blur
+ */
+.status-bar-fill {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 100;
+  block-size: 12px;
+  background-color: var(--bg);
+  background-clip: text;
+  -webkit-background-clip: text;
+  pointer-events: none;
+}
+/* Signed in, the header is at the top: match it. */
+:root:has(.shell > .top) .status-bar-fill {
+  background-color: var(--surface);
+}
+
 h1,
 h2,
 h3 {

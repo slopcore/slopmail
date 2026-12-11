@@ -18,6 +18,9 @@
     <script src="/boot.js"></script>
   </head>
   <body>
+    <!-- Tells the installed iOS app (26+) what colour to paint behind the status bar instead of blurring it.
+         In the HTML so it's there from the first paint, before the app loads. See .status-bar-fill in base.css. -->
+    <div class="status-bar-fill" aria-hidden="true"></div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

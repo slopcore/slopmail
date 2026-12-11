@@ -190,8 +190,8 @@ function search() {
   padding-inline: var(--safe-left) var(--safe-right);
 }
 .top {
-  /* Never actually scrolls. The installed iOS app (26+) blurs the status bar area unless it finds a
-     sticky or fixed, full-width, opaque element at the top of the page. */
+  /* Never actually scrolls. Sticky so the installed iOS app (26+) can take its colour for the status bar;
+     .status-bar-fill in base.css is what makes that reliable. */
   position: sticky;
   inset-block-start: 0;
   /* Above positioned content (message rows), which would otherwise paint over the header. */
