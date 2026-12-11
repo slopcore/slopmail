@@ -73,7 +73,10 @@ settingsRoutes.delete("/passkeys/:id", async (c) => {
 
 settingsRoutes.get("/sessions", async (c) => {
   const r = await c.env.DB.prepare(
-    "SELECT id_hash, passkey_id, user_agent, created_at, expires_at FROM sessions WHERE expires_at > ? ORDER BY created_at DESC",
+    // The passkey's name says which device signed in. Null when the passkey has no name or the row has no passkey.
+    `SELECT s.id_hash, s.passkey_id, p.name AS passkey_name, s.user_agent, s.created_at, s.expires_at
+     FROM sessions s LEFT JOIN passkeys p ON p.id = s.passkey_id
+     WHERE s.expires_at > ? ORDER BY s.created_at DESC`,
   )
     .bind(Date.now())
     .all<{ id_hash: string }>();

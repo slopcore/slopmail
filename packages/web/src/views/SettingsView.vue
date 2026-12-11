@@ -409,7 +409,7 @@ async function togglePush() {
         <ul class="list">
           <li v-for="s in sessionList" :key="s.id_hash">
             <span class="name">{{ s.user_agent || "Unknown device" }}<strong v-if="s.current"> (this device)</strong></span>
-            <span class="meta">Signed in {{ when(s.created_at) }} · Expires {{ when(s.expires_at) }}</span>
+            <span class="meta"><template v-if="s.passkey_name">Passkey “{{ s.passkey_name }}” · </template>Signed in {{ when(s.created_at) }} · Expires {{ when(s.expires_at) }}</span>
             <button type="button" class="quiet danger icon-btn" :aria-label="`Revoke session ${s.user_agent || s.id_hash}`" :title="s.current ? 'Sign out here' : 'Revoke'" @click="revoke(s)"><NavIcon name="sign-out" /></button>
           </li>
         </ul>

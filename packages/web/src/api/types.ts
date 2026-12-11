@@ -136,6 +136,8 @@ export interface Passkey {
 export interface SessionRow {
   id_hash: string;
   passkey_id: string;
+  /** Name of the passkey this session signed in with; null if it has none (or the session predates passkey ids). */
+  passkey_name?: string | null;
   user_agent: string | null;
   created_at: number;
   expires_at: number;
