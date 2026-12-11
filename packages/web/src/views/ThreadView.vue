@@ -6,7 +6,7 @@ import type { MessageMeta, MessageSet, Tag } from "../api/types";
 import MessageCard from "../components/MessageCard.vue";
 import NavIcon from "../components/NavIcon.vue";
 import TagDialog from "../components/TagDialog.vue";
-import { notifyMailboxChanged, notifyThreadPatched, tagsChanged } from "../mail/events";
+import { messagesTagged, notifyMailboxChanged, notifyThreadPatched, tagsChanged } from "../mail/events";
 import { loadMessage, type LoadedMessage } from "../mail/rawCache";
 import { allowUndo, showToast, undoFor, type Toast } from "../mail/toast";
 import { threading } from "../session";
@@ -115,6 +115,15 @@ const loadTags = () => fetchTags().then((r) => (tagList.value = r.tags)).catch((
 onMounted(loadTags);
 watch(tagsChanged, loadTags);
 watch(id, () => (tagging.value = false));
+// A row dropped on a tag in the list (or that drop undone) changes the open messages' tags: show it now.
+watch(messagesTagged, (e) => {
+  if (!e) return;
+  const hit = new Set(e.ids);
+  if (!messages.value.some((m) => hit.has(m.id))) return;
+  messages.value = messages.value.map((m) =>
+    hit.has(m.id) ? { ...m, tagIds: [...new Set([...m.tagIds, ...e.add])].filter((t) => !e.remove.includes(t)) } : m,
+  );
+});
 
 async function act(set: MessageSet, leave: boolean) {
   actionError.value = false;

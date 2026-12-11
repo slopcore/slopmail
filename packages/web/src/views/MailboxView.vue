@@ -10,7 +10,7 @@ import SpamReleaseDialog from "../components/SpamReleaseDialog.vue";
 import ThreadRow, { type RowActions } from "../components/ThreadRow.vue";
 import { usePaneResize } from "../composables/usePaneResize";
 import { rowDrag, type DropTarget } from "../mail/drag";
-import { mailboxChanged, tagsChanged, threadPatched } from "../mail/events";
+import { mailboxChanged, notifyMessagesTagged, tagsChanged, threadPatched } from "../mail/events";
 import { allowUndo, showToast, undoFor, type Toast } from "../mail/toast";
 import { alwaysTagSender, hasSenderTag, loadSenderTags } from "../mail/senderTags";
 import { createThreadPager, type ThreadPager } from "../mail/paging";
@@ -328,8 +328,15 @@ function move(target: DropTarget, keys: string[], choice?: Allow) {
     return rescue(keys, "Archived", patch({ archived: true }), inTrash.value ? patch({ archived: false }) : undefined, choice);
   }
   const tag = target.slice("tag:".length);
-  const add: Step = (ids) => tagMessages(ids, [tag]);
-  const untag: Step = (ids) => tagMessages(ids, undefined, [tag]);
+  // The open message isn't reloaded after a list action: tell it, so its tag chips match.
+  const add: Step = async (ids) => {
+    await tagMessages(ids, [tag]);
+    notifyMessagesTagged(ids, [tag]);
+  };
+  const untag: Step = async (ids) => {
+    await tagMessages(ids, undefined, [tag]);
+    notifyMessagesTagged(ids, [], [tag]);
+  };
   if (stuck) return rescue(keys, "Tag added", add, untag, choice);
   return tagDropped(tag, keys, add, untag);
 }
