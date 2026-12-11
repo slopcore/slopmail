@@ -94,8 +94,20 @@ jobs:
           npm version "$NEXT" -w packages/cli --no-git-tag-version
           git add packages/cli/package.json package-lock.json
           git commit -m "release: $NEXT"
-          git tag "v$NEXT"
-          git push origin HEAD:main "v$NEXT"
+          # A tag for this version that isn't on main is left over from a run whose push of main was
+          # rejected (main moved on while it ran). If that version never reached npm, take the tag over.
+          if git rev-parse -q --verify "refs/tags/v$NEXT" >/dev/null; then
+            if out=$(npm view "slopmail@$NEXT" version 2>&1); then
+              echo "v$NEXT is already on npm but isn't on main; fix the tags by hand."; exit 1
+            elif ! grep -q E404 <<<"$out"; then
+              echo "$out"; exit 1
+            fi
+            echo "Moving the stray v$NEXT tag onto this release." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          git tag -f "v$NEXT"
+          # Atomic, so main and the tag move together or not at all. If main moved meanwhile, this run
+          # fails without leaving a tag behind, and the run for the newer push releases everything.
+          git push --atomic origin HEAD:main "+refs/tags/v$NEXT"
 
       # Builds web, worker, scheduler, the OTA payload and npm-shrinkwrap.json. This has to be its own step:
       # .npmrc sets ignore-scripts, which also stops npm publish from running prepublishOnly.
