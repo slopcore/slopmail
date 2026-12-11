@@ -27,6 +27,8 @@
   --avatar-5: light-dark(#8a5300, #ffc14d);
   --avatar-6: light-dark(#2b4fc0, #7fa2ff);
   --logo-bg: #ffffff;
+  /* soft highlight in the middle of a face avatar */
+  --avatar-sheen: rgb(255 255 255 / 0.15);
   --focus: light-dark(#006b80, #35e8ff);
   /* scanline colour: none in light (they look dirty on pale backgrounds), CRT lines in dark */
   --scan: light-dark(transparent, rgb(0 0 0 / 0.22));

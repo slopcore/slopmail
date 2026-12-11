@@ -1,6 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SenderAvatar from "../src/components/SenderAvatar.vue";
+import { FACES, lookFor } from "../src/facehash";
 
 const face = (props: { name?: string | null; address: string; avatar?: string | null }) => mount(SenderAvatar, { props });
 
@@ -29,5 +30,24 @@ describe("SenderAvatar", () => {
     await w.get("img").trigger("error");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(w.find("img").exists()).toBe(false);
+  });
+  it("draws a facehash face: same address, same face", () => {
+    const html = (address: string) => face({ address }).find("svg").html();
+    expect(html("A@x.test")).toBe(html("a@x.test"));
+    expect(lookFor("A@x.test")).toEqual(lookFor("a@x.test"));
+  });
+  it("uses every face shape and colour across senders", () => {
+    const looks = Array.from({ length: 200 }, (_, i) => lookFor(`sender${i}@example.com`));
+    expect(new Set(looks.map((l) => l.face)).size).toBe(FACES.length);
+    expect(new Set(looks.map((l) => l.colour)).size).toBe(6);
+    for (const l of looks) {
+      expect(l.blinkDelay).toBeGreaterThanOrEqual(0);
+      expect(l.blinkDuration).toBeGreaterThanOrEqual(2);
+    }
+  });
+  it("keeps each sender's existing colour", () => {
+    let h = 0;
+    for (const c of "priya@gmail.com") h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    expect(lookFor("priya@gmail.com").colour).toBe((h % 6) + 1);
   });
 });
