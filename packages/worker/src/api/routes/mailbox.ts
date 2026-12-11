@@ -7,6 +7,7 @@ import { readThreading } from "../badge";
 import { bumpMailboxRevStmt } from "../rev";
 import { getExecutionCtx, notifyHub } from "../../live/hub";
 import { emptyTrash } from "../../cron/purge";
+import { HAS_NO_TAGS, leaveInboxIfTagged } from "../inbox";
 
 export const mailboxRoutes = new Hono<AppEnv>();
 
@@ -190,7 +191,8 @@ mailboxRoutes.patch("/messages", async (c) => {
     if (typeof set.archived !== "boolean") return bad(c);
     // Only inbound mail ever belongs in the inbox; un-archiving sent mail must not put it there.
     // Spam rows keep archived = 0: archiving must not hide them from the inbox once they are rescued.
-    cols.push("archived = CASE WHEN spam = 1 THEN archived ELSE ? END", "in_inbox = CASE WHEN direction = 'in' AND spam = 0 THEN ? ELSE 0 END");
+    // Tagged mail lives under its tags, not the inbox, so un-archiving it brings it back there and to All Mail.
+    cols.push("archived = CASE WHEN spam = 1 THEN archived ELSE ? END", `in_inbox = CASE WHEN direction = 'in' AND spam = 0 AND ${HAS_NO_TAGS} THEN ? ELSE 0 END`);
     vals.push(set.archived ? 1 : 0, set.archived ? 0 : 1);
   }
   if ("trashed" in set) {
@@ -249,9 +251,10 @@ mailboxRoutes.post("/messages/tags", async (c) => {
     for (const t of new Set(remove)) {
       stmts.push(c.env.DB.prepare(`DELETE FROM message_tags WHERE tag_id = ? AND message_id IN (${marks})`).bind(t, ...ids));
     }
-    // Invariant: every non-trashed inbound message shows in Inbox, Archive or a Tag view. A skip-inbox message that just
-    // lost its last tag would otherwise be hidden everywhere, so it returns to the inbox.
+    // A message that just lost its last tag returns to the inbox (unless archived): the inbox is untagged mail.
     if (remove.length > 0) stmts.push(c.env.DB.prepare(restoreOrphans(`id IN (${marks})`)).bind(...ids));
+    // The inbox only holds untagged mail: tagging a message moves it out (it still shows under the tag and in All Mail).
+    if (add.length > 0) stmts.push(c.env.DB.prepare(leaveInboxIfTagged(`id IN (${marks})`)).bind(...ids));
   }
   if (stmts.length > 0) {
     stmts.push(bumpMailboxRevStmt(c.env.DB));

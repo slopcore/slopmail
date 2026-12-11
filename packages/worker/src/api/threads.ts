@@ -2,7 +2,7 @@ import { avatarUrl, senderFace } from "../avatars/domain";
 
 export type SpamCheck = "allowed" | "checked" | "failed" | "off";
 
-export type View = "inbox" | "spam" | "sent" | "archive" | "trash" | `tag:${string}` | `address:${string}`;
+export type View = "inbox" | "all" | "spam" | "sent" | "archive" | "trash" | `tag:${string}` | `address:${string}`;
 
 export interface ThreadSummary {
   threadId: string;
@@ -59,7 +59,7 @@ export const MAX_THREADS_PAGE = 80;
 
 export function parseView(raw: string | undefined): View | null {
   if (!raw) return null;
-  if (raw === "inbox" || raw === "spam" || raw === "sent" || raw === "archive" || raw === "trash") return raw;
+  if (raw === "inbox" || raw === "all" || raw === "spam" || raw === "sent" || raw === "archive" || raw === "trash") return raw;
   if (raw.startsWith("tag:") && raw.length > 4) return raw as View;
   if (raw.startsWith("address:") && raw.length > 8) return `address:${raw.slice(8).toLowerCase()}`;
   return null;
@@ -73,7 +73,11 @@ export function parseView(raw: string | undefined): View | null {
 export function viewWhere(view: View): Where {
   switch (view) {
     case "inbox":
+      // in_inbox is kept at 0 for tagged mail (see api/inbox.ts), so this is the untagged inbound mail.
       return { sql: "m.in_inbox = 1 AND m.archived = 0 AND m.trashed_at IS NULL AND m.direction = 'in'", params: [] };
+    case "all":
+      // All Mail: every inbound message that isn't archived, spam or trashed, whatever its tags (or skip-inbox rule).
+      return { sql: "m.direction = 'in' AND m.spam = 0 AND m.archived = 0 AND m.trashed_at IS NULL", params: [] };
     case "spam":
       return { sql: "m.spam = 1 AND m.trashed_at IS NULL", params: [] };
     case "sent":

@@ -5,7 +5,7 @@ import { setThreading } from "../session";
 import { notifyLive, notifyMailboxChanged } from "./events";
 import { setFaviconCount } from "./favicon";
 
-const emptyCounts = (): FolderCounts => ({ inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} });
+const emptyCounts = (): FolderCounts => ({ inbox: 0, all: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} });
 
 export const folderCounts = ref<FolderCounts>(emptyCounts());
 

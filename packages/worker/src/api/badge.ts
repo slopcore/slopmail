@@ -3,6 +3,7 @@ export const BADGE_MAX = 999;
 
 export interface FolderCounts {
   inbox: number;
+  all: number;
   sent: number;
   archive: number;
   trash: number;
@@ -22,6 +23,7 @@ function folderCountSql(index: string, where: string, threaded: boolean): string
 }
 
 const INBOX_WHERE = "read = 0 AND direction = 'in' AND in_inbox = 1 AND archived = 0 AND trashed_at IS NULL";
+const ALL_WHERE = "read = 0 AND direction = 'in' AND spam = 0 AND archived = 0 AND trashed_at IS NULL";
 const SENT_WHERE = "read = 0 AND direction = 'out' AND trashed_at IS NULL";
 const ARCHIVE_WHERE = "read = 0 AND archived = 1 AND trashed_at IS NULL";
 const TRASH_WHERE = "read = 0 AND trashed_at IS NOT NULL";
@@ -45,8 +47,9 @@ export async function folderUnreadCounts(db: D1Database, threaded: boolean): Pro
      WHERE m.read = 0 AND m.trashed_at IS NULL AND m.spam = 0
      GROUP BY mt.tag_id`;
 
-  const [inboxRes, sentRes, archiveRes, trashRes, spamRes, tagsRes] = await db.batch([
+  const [inboxRes, allRes, sentRes, archiveRes, trashRes, spamRes, tagsRes] = await db.batch([
     db.prepare(folderCountSql(inboxIndex, INBOX_WHERE, threaded)).bind(BADGE_MAX),
+    db.prepare(folderCountSql("messages_unread_all", ALL_WHERE, threaded)).bind(BADGE_MAX),
     db.prepare(folderCountSql("messages_unread_sent", SENT_WHERE, threaded)).bind(BADGE_MAX),
     db.prepare(folderCountSql("messages_unread_archive", ARCHIVE_WHERE, threaded)).bind(BADGE_MAX),
     db.prepare(folderCountSql("messages_unread_trash", TRASH_WHERE, threaded)).bind(BADGE_MAX),
@@ -62,6 +65,7 @@ export async function folderUnreadCounts(db: D1Database, threaded: boolean): Pro
 
   return {
     inbox: countOf(inboxRes!),
+    all: countOf(allRes!),
     sent: countOf(sentRes!),
     archive: countOf(archiveRes!),
     trash: countOf(trashRes!),

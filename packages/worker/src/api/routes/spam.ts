@@ -4,6 +4,7 @@ import { spamSettings } from "../../spam/decide";
 import { chunk } from "../threads";
 import { bumpMailboxRevStmt } from "../rev";
 import { getExecutionCtx, notifyHub } from "../../live/hub";
+import { HAS_NO_TAGS } from "../inbox";
 
 export const spamRoutes = new Hono<AppEnv>();
 
@@ -53,7 +54,8 @@ async function notSpam(db: D1Database, ids: string[]): Promise<string[]> {
       db
         .prepare(
           `UPDATE messages SET spam = 0, spam_at = NULL,
-             in_inbox = CASE WHEN EXISTS (SELECT 1 FROM addresses a WHERE a.local_part = messages.recipient_local AND a.skip_inbox = 1) THEN 0 ELSE 1 END
+             in_inbox = CASE WHEN EXISTS (SELECT 1 FROM addresses a WHERE a.local_part = messages.recipient_local AND a.skip_inbox = 1)
+                               OR NOT ${HAS_NO_TAGS} THEN 0 ELSE 1 END
            WHERE id IN (${m}) AND direction = 'in' AND spam = 1`,
         )
         .bind(...part),

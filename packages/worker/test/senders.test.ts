@@ -53,7 +53,9 @@ describe("sender tag rules", () => {
     expect(await tagsOf("n1@x")).toEqual(["t1", "t2"]);
     expect(await tagsOf("n2@x")).toEqual([]);
     const m = await rows("SELECT in_inbox FROM messages WHERE message_id = 'n1@x'");
-    expect(m[0].in_inbox).toBe(1); // tagging alone keeps it in the inbox
+    expect(m[0].in_inbox).toBe(0); // the inbox is untagged mail
+    const n = await rows("SELECT in_inbox FROM messages WHERE message_id = 'n2@x'");
+    expect(n[0].in_inbox).toBe(1);
   });
 
   it("combines with an address rule for the same tag without failing", async () => {

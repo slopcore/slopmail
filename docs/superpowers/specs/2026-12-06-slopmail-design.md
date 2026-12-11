@@ -194,7 +194,7 @@ mail.
      inbox and the UI flags "new address".
    - `delete`: do not keep the message. Delete the R2 object, increment
      `dropped_count`, and accept it silently rather than bouncing.
-   - `tag`: apply the tag, and skip the inbox if `skip_inbox` is set.
+   - `tag`: apply the tag. Tagged mail never lands in the inbox (see Views).
 4. Assign `thread_id` from `In-Reply-To`/`References`, falling back to a new
    thread.
 5. Insert the D1 rows, then fire Web Push via `ctx.waitUntil`.
@@ -203,8 +203,8 @@ Mail to the bare domain and to every local-part is caught (catch-all).
 
 **Changing a rule on an address with existing mail** (user's decision): the app
 asks each time. Setting Auto-delete asks "Also move the N existing messages to
-Trash?". Setting a Tag asks whether to tag existing messages, and whether to
-remove them from the inbox if `skip_inbox` is set. Existing mail is never
+Trash?". Setting a Tag asks whether to tag existing messages; tagged ones
+leave the inbox. Existing mail is never
 hard-deleted by a rule change; it goes to Trash and is purged after 30 days
 like anything else.
 
@@ -304,8 +304,12 @@ are enough for the MVP.
 └───────────────────────────────────────────────────────┘
 ```
 
-- **Views:** Inbox, Sent, Archive, Trash, per-tag, Addresses (all seen
+- **Views:** Inbox, per-tag, All Mail, Sent, Archive, Trash, Addresses (all seen
   local-parts with their rule and counts, with a quick filter for unreviewed).
+  The Inbox holds only untagged inbound mail: tagging a message moves it out, and
+  removing its last tag brings it back unless it is archived. All Mail shows every
+  inbound message that isn't archived, spam or trashed, whatever its tags. The
+  app badge, title count and push notifications follow the Inbox.
 - **Actions:** read/unread, archive, trash, restore, tag, reply, reply-all,
   forward, compose.
 - **Threads:** conversations are grouped.

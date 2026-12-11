@@ -143,6 +143,10 @@ function search() {
           </router-link>
         </li>
       </ul>
+      <router-link to="/view/all">
+        <NavIcon name="all-mail" />All Mail
+        <span v-if="folderCounts.all > 0" class="unread-count" :aria-label="`${formatCount(folderCounts.all)} unread`">{{ formatCount(folderCounts.all) }}</span>
+      </router-link>
       <router-link to="/view/sent">
         <NavIcon name="sent" />Sent
         <span v-if="folderCounts.sent > 0" class="unread-count" :aria-label="`${formatCount(folderCounts.sent)} unread`">{{ formatCount(folderCounts.sent) }}</span>
