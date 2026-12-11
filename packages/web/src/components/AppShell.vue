@@ -10,6 +10,7 @@ import { tagsChanged } from "../mail/events";
 import { notice } from "../mail/notice";
 import { outbox, startOutbox, stopOutbox } from "../mail/outbox";
 import { folderCounts, startSync, stopSync } from "../mail/sync";
+import { getMe } from "../session";
 import NavIcon from "./NavIcon.vue";
 import ToastHost from "./ToastHost.vue";
 import UpdateBanner from "./UpdateBanner.vue";
@@ -55,6 +56,9 @@ watch(
   },
 );
 const q = ref("");
+// The header shows this install's mail domain. The router has already loaded /api/me, so this is instant.
+const domain = ref("");
+void getMe().then((m) => (domain.value = m.domain)).catch(() => {});
 const tagList = ref<Tag[]>([]);
 const loadTags = () => void fetchTags().then((r) => (tagList.value = r.tags)).catch(() => {});
 
@@ -117,9 +121,9 @@ function search() {
       <button v-if="!wide" type="button" class="menu-button" popovertarget="app-nav" aria-controls="app-nav" aria-label="Menu">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
       </button>
-      <router-link to="/view/inbox" class="brand" aria-label="slopmail inbox">
+      <router-link to="/view/inbox" class="brand" :aria-label="`${domain || 'slopmail'} inbox`" :title="domain || undefined">
         <img class="logo" src="/logo.svg" alt="" width="38" height="32" />
-        <span v-if="wide" class="wordmark">slopmail</span>
+        <span v-if="wide && domain" class="wordmark">{{ domain }}</span>
       </router-link>
       <button type="button" class="compose primary" :class="{ 'icon-btn': !wide }" aria-label="Compose" title="Compose" @click="router.push('/compose')">
         <NavIcon name="compose" /><span v-if="wide">Compose</span>
@@ -209,16 +213,28 @@ function search() {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+  /* A long domain gives way to Search and ends in an ellipsis rather than pushing the cog to a new line. */
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 15rem;
   min-block-size: var(--target-size);
   color: var(--text);
   text-decoration: none;
 }
 .logo {
+  flex: none;
   inline-size: auto;
   block-size: 2rem;
   image-rendering: pixelated;
 }
 .wordmark {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Room for the text shadow, which overflow: hidden would otherwise clip. */
+  padding-block: 2px;
+  padding-inline-end: 2px;
   font-family: var(--font-pixel);
   font-size: 0.75rem;
   letter-spacing: 0.04em;
