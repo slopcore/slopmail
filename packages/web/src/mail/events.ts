@@ -15,6 +15,15 @@ export function notifyThreadPatched(threadId: string, patch: Partial<ThreadSumma
   threadPatched.value = { seq: ++seq, threadId, patch };
 }
 
+/**
+ * Latest tag change made outside the reader (a row dropped on a tag in the sidebar, or its undo). The reader applies
+ * it to the messages it has open, so their chips update without a reload.
+ */
+export const messagesTagged = ref<{ seq: number; ids: string[]; add: string[]; remove: string[] } | null>(null);
+export function notifyMessagesTagged(ids: string[], add: string[] = [], remove: string[] = []): void {
+  messagesTagged.value = { seq: ++seq, ids, add, remove };
+}
+
 /** Bumped when tags change (here, or on another device), so tag lists already on screen reload. */
 export const tagsChanged = ref(0);
 export function notifyTagsChanged(): void {

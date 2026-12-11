@@ -31,7 +31,7 @@ vi.mock("../src/mail/render", () => ({
 }));
 
 import ThreadView from "../src/views/ThreadView.vue";
-import { threadPatched } from "../src/mail/events";
+import { notifyMessagesTagged, threadPatched } from "../src/mail/events";
 import { threading } from "../src/session";
 import { clearRawCache } from "../src/mail/rawCache";
 import { toast } from "../src/mail/toast";
@@ -153,6 +153,23 @@ describe("ThreadView", () => {
     expect(w.findAll("article").every((a) => a.attributes("data-expanded") === "true")).toBe(true);
     expect(w.text()).toContain("Work");
     expect(threadPatched.value?.patch).toEqual({ tagIds: ["g1"] });
+  });
+
+  it("shows a tag added from the list (drag to tag) without reloading, and its undo", async () => {
+    ep.tags.mockResolvedValue({ tags: [{ id: "g1", name: "Work", color: null }] });
+    ep.thread.mockResolvedValue({ messages: [meta({ id: "m1" }), meta({ id: "m2" })] });
+    const { w } = await mountView();
+    expect(w.find("ul.chips").exists()).toBe(false);
+    notifyMessagesTagged(["other"], ["g1"]);
+    await flushPromises();
+    expect(w.find("ul.chips").exists()).toBe(false);
+    notifyMessagesTagged(["m1", "m2"], ["g1"]);
+    await flushPromises();
+    expect(w.get("ul.chips").text()).toContain("Work");
+    expect(ep.thread).toHaveBeenCalledTimes(1);
+    notifyMessagesTagged(["m1", "m2"], [], ["g1"]);
+    await flushPromises();
+    expect(w.find("ul.chips").exists()).toBe(false);
   });
 
   it("creates a tag from the tags dialog, applies it and shows it under the subject", async () => {

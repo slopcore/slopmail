@@ -24,6 +24,7 @@ const ep = vi.hoisted(() => ({
 vi.mock("../src/api/endpoints", () => ep);
 
 import { rowDrag } from "../src/mail/drag";
+import { messagesTagged } from "../src/mail/events";
 import { toast } from "../src/mail/toast";
 import MailboxView from "../src/views/MailboxView.vue";
 import RuleDialog from "../src/components/RuleDialog.vue";
@@ -129,8 +130,10 @@ describe("MailboxView", () => {
     rowDrag.value!.drop("tag:g1");
     await flushPromises();
     expect(ep.tagMessages).toHaveBeenCalledWith(["m1", "m0"], ["g1"]);
+    expect(messagesTagged.value).toMatchObject({ ids: ["m1", "m0"], add: ["g1"], remove: [] });
     await toast.value!.undo!();
     expect(ep.tagMessages).toHaveBeenLastCalledWith(["m1"], undefined, ["g1"]);
+    expect(messagesTagged.value).toMatchObject({ ids: ["m1"], add: [], remove: ["g1"] });
   });
 
   it("tagging one sender's row offers to always tag their mail", async () => {
