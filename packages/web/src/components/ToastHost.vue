@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { runUndo, toast } from "../mail/toast";
+import { runAction, runUndo, toast } from "../mail/toast";
 
 const TIMEOUT_MS = 5000;
 const box = ref<HTMLElement | null>(null);
@@ -43,9 +43,10 @@ onBeforeUnmount(stop);
 <template>
   <div role="region" aria-label="Notifications" class="host">
     <!-- Always in the page so screen readers hear what goes into it. -->
-    <p class="sr-only" aria-live="polite" aria-atomic="true">{{ toast ? `${toast.message}${toast.undo ? ". Undo available" : ""}` : "" }}</p>
+    <p class="sr-only" aria-live="polite" aria-atomic="true">{{ toast ? `${toast.message}${toast.action ? `. ${toast.action.label} available` : ""}${toast.undo ? ". Undo available" : ""}` : "" }}</p>
     <div v-if="toast" ref="box" class="toast" popover="manual" @pointerenter="hover(true)" @pointerleave="hover(false)" @focusin="focus(true)" @focusout="focus(false)">
       <span class="message">{{ toast.message }}</span>
+      <button v-if="toast.action" type="button" data-action="toast-action" @click="runAction(toast)">{{ toast.action.label }}</button>
       <button v-if="toast.undo" type="button" data-action="undo" @click="runUndo(toast)">Undo</button>
       <button type="button" class="quiet icon-btn" aria-label="Dismiss" title="Dismiss" @click="toast = null">&times;</button>
     </div>

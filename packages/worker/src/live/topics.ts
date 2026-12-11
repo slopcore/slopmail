@@ -19,6 +19,8 @@ export function topicsForWrite(method: string, path: string): (LiveTopic | "mail
   if (/^\/api\/tags(\/[^/]+)?$/.test(path)) return ["tags"];
   // Reviewing an address or changing its rule changes the "new address" banner on mailbox rows.
   if (path.startsWith("/api/addresses/")) return ["addresses", "mailbox"];
+  // Sender rules are filters too: they show with the address rules. Tagging existing mail bumps the mailbox itself.
+  if (path.startsWith("/api/senders/")) return ["addresses"];
   if (path.startsWith("/api/images/")) return ["images"];
   if (path.startsWith("/api/spam/")) return ["spam"];
   if (/^\/api\/settings\/(passkeys|sessions)\//.test(path)) return ["account"];

@@ -38,6 +38,8 @@ let gen = 0;
 const subject = computed(() => messages.value.find((m) => m.subject)?.subject || "(no subject)");
 const ids = computed(() => messages.value.map((m) => m.id));
 const inboundIds = computed(() => messages.value.filter((m) => m.direction === "in").map((m) => m.id));
+// Whose mail "Always tag" covers: the newest message we received (not spam), as the email being tagged.
+const tagSender = computed(() => [...messages.value].reverse().find((m) => m.direction === "in" && !m.spam)?.fromAddr.toLowerCase() ?? null);
 const senders = computed(() => [...new Set(messages.value.filter((m) => m.direction === "in").map((m) => m.fromAddr.toLowerCase()))]);
 const unchecked = computed(() => messages.value.some((m) => m.spamCheck === "failed"));
 const last = computed(() => messages.value[messages.value.length - 1]);
@@ -253,7 +255,7 @@ async function tag(add?: string, remove?: string) {
           <button type="button" data-action="allow-cancel" @click="answerAllow(null)">Cancel</button>
         </div>
       </dialog>
-      <TagDialog v-if="tagging" :tags="tagList" :selected="threadTagIds" :failed="actionError" @add="(t) => tag(t)" @remove="(t) => tag(undefined, t)" @close="tagging = false" />
+      <TagDialog v-if="tagging" :tags="tagList" :selected="threadTagIds" :sender="tagSender" :failed="actionError" @add="(t) => tag(t)" @remove="(t) => tag(undefined, t)" @close="tagging = false" />
       <p v-if="actionError" role="alert" class="msg">That didn't work. Try again.</p>
       <MessageCard
         v-for="m in messages"

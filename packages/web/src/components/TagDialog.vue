@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { ApiError } from "../api/client";
 import { createTag } from "../api/endpoints";
 import type { Tag } from "../api/types";
 import { notifyTagsChanged } from "../mail/events";
+import { alwaysTagSender, hasSenderTag, loadSenderTags, stopTaggingSender } from "../mail/senderTags";
 
 // Tags for one conversation. Ticking a box applies straight away; the parent owns the tag state.
-const props = defineProps<{ tags: Tag[]; selected: Set<string>; failed: boolean }>();
+// With a `sender`, ticking a tag also offers to tag that sender's new mail the same way (and unticking, to stop).
+const props = defineProps<{ tags: Tag[]; selected: Set<string>; failed: boolean; sender?: string | null }>();
 const emit = defineEmits<{ add: [id: string]; remove: [id: string]; close: [] }>();
 
 const dlg = ref<HTMLDialogElement>();
@@ -17,11 +19,38 @@ const busy = ref(false);
 onMounted(() => {
   const d = dlg.value;
   if (d && !d.open) d.showModal?.();
+  if (props.sender) loadSenderTags().catch(() => {});
 });
 
+// The offer for the tag ticked (or unticked) last. "done" once answered, so it says what will happen.
+const offer = ref<{ tagId: string; kind: "always" | "stop"; state: "ask" | "busy" | "done" | "failed" } | null>(null);
+const offerTag = computed(() => props.tags.find((t) => t.id === offer.value?.tagId)?.name ?? "");
+
+function offerFor(tagId: string, added: boolean) {
+  const s = props.sender;
+  if (!s) return;
+  const ruled = hasSenderTag(s, tagId);
+  offer.value = added && !ruled ? { tagId, kind: "always", state: "ask" } : !added && ruled ? { tagId, kind: "stop", state: "ask" } : null;
+}
+
+async function answerOffer() {
+  const o = offer.value;
+  const s = props.sender;
+  if (!o || !s || o.state === "busy") return;
+  o.state = "busy";
+  try {
+    await (o.kind === "always" ? alwaysTagSender(s, o.tagId) : stopTaggingSender(s.toLowerCase(), o.tagId));
+    o.state = "done";
+  } catch {
+    o.state = "failed";
+  }
+}
+
 function toggle(id: string, e: Event) {
-  if ((e.target as HTMLInputElement).checked) emit("add", id);
+  const on = (e.target as HTMLInputElement).checked;
+  if (on) emit("add", id);
   else emit("remove", id);
+  offerFor(id, on);
 }
 
 async function create() {
@@ -34,6 +63,7 @@ async function create() {
     name.value = "";
     notifyTagsChanged();
     emit("add", tag.id);
+    offerFor(tag.id, true);
   } catch (e) {
     error.value = e instanceof ApiError && e.status === 409 ? "A tag with that name already exists" : "Could not add the tag.";
   } finally {
@@ -66,6 +96,16 @@ function onClick(e: MouseEvent) {
       <input v-model="name" name="newTag" aria-label="New tag" placeholder="New tag" autocomplete="off" />
       <button type="submit" :disabled="busy">Add</button>
     </form>
+    <p v-if="offer && sender && offerTag" class="offer" role="status" data-offer="sender-tag">
+      <template v-if="offer.state === 'done'">
+        {{ offer.kind === "always" ? `New mail from ${sender} will be tagged ${offerTag}.` : `Mail from ${sender} won't be tagged ${offerTag} any more.` }}
+      </template>
+      <template v-else>
+        <span>{{ offer.kind === "always" ? `Always tag mail from ${sender} as ${offerTag}?` : `Stop tagging mail from ${sender} as ${offerTag}?` }}</span>
+        <button type="button" :disabled="offer.state === 'busy'" data-action="sender-tag" @click="answerOffer">{{ offer.kind === "always" ? "Always" : "Stop" }}</button>
+        <span v-if="offer.state === 'failed'" class="error">That didn't work. Try again.</span>
+      </template>
+    </p>
     <p v-if="error || props.failed" role="alert" class="error">{{ error || "That didn't work. Try again." }}</p>
     <div class="actions">
       <router-link to="/settings#tags">Rename or delete tags</router-link>
@@ -84,5 +124,7 @@ form { display: flex; gap: 0.5rem; }
 form input { flex: 1; min-inline-size: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; justify-content: space-between; margin-block-start: 1rem; }
 .hint { color: var(--text-muted); }
+.offer { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-block: 0.75rem 0; overflow-wrap: anywhere; }
+.offer span { flex: 1 1 12rem; min-inline-size: 0; }
 .error { color: var(--danger); }
 </style>

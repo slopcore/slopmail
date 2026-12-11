@@ -326,6 +326,7 @@ mailboxRoutes.delete("/tags/:id", async (c) => {
     c.env.DB.prepare(restoreOrphans("id IN (SELECT message_id FROM message_tags WHERE tag_id = ?)", " AND r.tag_id != ?")).bind(id, id),
     c.env.DB.prepare("DELETE FROM message_tags WHERE tag_id = ?").bind(id),
     c.env.DB.prepare("UPDATE addresses SET tag_id = NULL, action = CASE WHEN action = 'tag' THEN 'inbox' ELSE action END, skip_inbox = 0 WHERE tag_id = ?").bind(id),
+    c.env.DB.prepare("DELETE FROM sender_tags WHERE tag_id = ?").bind(id),
     c.env.DB.prepare("DELETE FROM tags WHERE id = ?").bind(id),
     bumpMailboxRevStmt(c.env.DB),
   ]);

@@ -4,14 +4,16 @@ import { notifyMailboxChanged } from "./events";
 export interface Toast {
   message: string;
   undo?: () => Promise<unknown>;
+  /** A follow-up offer next to Undo, such as "Always" after tagging. */
+  action?: { label: string; run: () => Promise<string> };
 }
 
 /** The one toast on screen (shown by ToastHost). A newer action replaces it, and its undo with it. */
 export const toast = shallowRef<Toast | null>(null);
 
 /** Every action's toast can be undone. If there is nothing to undo, the action changed nothing: show none. */
-export function showToast(message: string, undo: Toast["undo"]): void {
-  if (undo) toast.value = { message, undo };
+export function showToast(message: string, undo: Toast["undo"], action?: Toast["action"]): void {
+  if (undo) toast.value = { message, undo, ...(action ? { action } : {}) };
 }
 
 /** Undo for a bulk action: `fn` over the ids the action changed, 500 at a time. Nothing changed, no undo. */
@@ -41,6 +43,17 @@ export function allowUndo(undo: (ids: string[], disallow: string[]) => Promise<u
       };
     },
   };
+}
+
+/** Runs the toast's offer. What it returns replaces the toast, as a message alone: there is nothing left to press. */
+export async function runAction(t: Toast): Promise<void> {
+  toast.value = null;
+  try {
+    const done = await t.action?.run();
+    if (done) toast.value = { message: done };
+  } catch {
+    toast.value = { message: "That didn't work. Try again." };
+  }
 }
 
 export async function runUndo(t: Toast): Promise<void> {

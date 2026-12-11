@@ -9,6 +9,7 @@ import { mailboxRoutes } from "./routes/mailbox";
 import { searchRoutes } from "./routes/search";
 import { spamRoutes } from "./routes/spam";
 import { imageRoutes } from "./routes/images";
+import { senderRoutes } from "./routes/senders";
 import { settingsRoutes } from "./routes/settings";
 import { sendRoutes } from "./routes/send";
 import { pushRoutes } from "./routes/push";
@@ -60,6 +61,7 @@ export function buildApp(): Hono<AppEnv> {
   app.route("/api/usage", usageRoutes);
   app.route("/api/spam", spamRoutes);
   app.route("/api/images", imageRoutes);
+  app.route("/api/senders", senderRoutes);
   app.route("/api", mailboxRoutes);
   app.route("/api", searchRoutes);
   app.route("/api", sendRoutes);

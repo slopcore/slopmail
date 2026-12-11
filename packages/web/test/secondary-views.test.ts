@@ -31,6 +31,9 @@ const ep = vi.hoisted(() => ({
   allowImages: vi.fn(),
   removeImageAllowed: vi.fn(),
   savePreferences: vi.fn(),
+  senderTagList: vi.fn(),
+  addSenderTag: vi.fn(),
+  removeSenderTag: vi.fn(),
 }));
 vi.mock("../src/api/endpoints", () => ep);
 const sess = vi.hoisted(() => ({ clearSession: vi.fn(), getMe: vi.fn() }));
@@ -86,6 +89,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   ep.tags.mockResolvedValue({ tags: [{ id: "g1", name: "Shopping", color: null }] });
   ep.imageAllowList.mockResolvedValue({ addresses: [] });
+  ep.senderTagList.mockResolvedValue({ rules: [] });
   sess.getMe.mockResolvedValue({ version: "1.2.3", vapidPublicKey: "KEY", domain: "x", hostname: "x", sendingEnabled: true });
 });
 
@@ -196,6 +200,18 @@ describe("TagsView", () => {
     await w.find("li form").trigger("submit");
     await flushPromises();
     expect(w.find('[role="alert"]').text()).toBe("A tag with that name already exists");
+  });
+  it("lists senders tagged automatically and removes one", async () => {
+    ep.senderTagList.mockResolvedValue({ rules: [{ address: "news@shop.com", tagId: "g1", createdAt: 1 }] });
+    ep.removeSenderTag.mockResolvedValue({ ok: true });
+    const { w } = await mountAt(TagsView, "/tags");
+    const sec = w.get("section.senders");
+    expect(sec.text()).toContain("news@shop.com");
+    expect(sec.text()).toContain("Shopping");
+    await sec.get('button[aria-label="Stop tagging mail from news@shop.com as Shopping"]').trigger("click");
+    await flushPromises();
+    expect(ep.removeSenderTag).toHaveBeenCalledWith("news@shop.com", "g1");
+    expect(w.get("section.senders").text()).toContain("No senders yet.");
   });
   it("reloads when tags change on another device", async () => {
     const { w } = await mountAt(TagsView, "/tags");

@@ -12,6 +12,7 @@ import { usePaneResize } from "../composables/usePaneResize";
 import { rowDrag, type DropTarget } from "../mail/drag";
 import { mailboxChanged, tagsChanged, threadPatched } from "../mail/events";
 import { allowUndo, showToast, undoFor, type Toast } from "../mail/toast";
+import { alwaysTagSender, hasSenderTag, loadSenderTags } from "../mail/senderTags";
 import { createThreadPager, type ThreadPager } from "../mail/paging";
 import { threads as fetchThreads } from "../api/endpoints";
 import { threading } from "../session";
@@ -188,6 +189,8 @@ interface Done {
   undoAll?: () => Toast["undo"];
   /** Which messages the action will really change, so undo leaves the others alone. */
   changes?: (m: { read: boolean; archived: boolean; tagIds: string[] }) => boolean;
+  /** A follow-up offer on the toast. */
+  action?: Toast["action"];
 }
 
 /**
@@ -218,7 +221,7 @@ async function forSelected(fn: (ids: string[]) => Promise<unknown>, done: Done, 
     }
     selected.value = new Set([...selected.value].filter((k) => !keys.includes(k)));
     anchor = null;
-    showToast(done.message, done.undoAll ? done.undoAll() : done.undo && undoFor(changed, done.undo));
+    showToast(done.message, done.undoAll ? done.undoAll() : done.undo && undoFor(changed, done.undo), done.action);
     await refresh();
   } catch {
     error.value = "failed";
@@ -328,7 +331,22 @@ function move(target: DropTarget, keys: string[], choice?: Allow) {
   const add: Step = (ids) => tagMessages(ids, [tag]);
   const untag: Step = (ids) => tagMessages(ids, undefined, [tag]);
   if (stuck) return rescue(keys, "Tag added", add, untag, choice);
-  return forSelected(add, { message: "Tag added", undo: untag, changes: (m) => !m.tagIds?.includes(tag) }, "all", keys);
+  return tagDropped(tag, keys, add, untag);
+}
+
+// Tagging rows that all came from one sender also offers to tag that sender's new mail the same way.
+async function tagDropped(tag: string, keys: string[], add: Step, untag: Step) {
+  const dragged = rows.value.filter((t) => keys.includes(rowKey(t)));
+  const from = view.value === "sent" ? [] : [...new Set(dragged.map((t) => t.sender?.address.toLowerCase() ?? ""))];
+  const sender = from.length === 1 && from[0] ? from[0] : null;
+  if (sender) await loadSenderTags().catch(() => {});
+  const name = tagList.value.find((t) => t.id === tag)?.name;
+  const action: Toast["action"] =
+    sender && name && !hasSenderTag(sender, tag)
+      ? { label: "Always", run: async () => (await alwaysTagSender(sender, tag), `New mail from ${sender} will be tagged ${name}`) }
+      : undefined;
+  const message = action ? `Tag added. Always tag mail from ${sender}?` : "Tag added";
+  return forSelected(add, { message, undo: untag, changes: (m) => !m.tagIds?.includes(tag), action }, "all", keys);
 }
 function startDrag(key: string) {
   const keys = selected.value.has(key) ? [...selected.value] : [key];
