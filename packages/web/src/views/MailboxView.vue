@@ -25,6 +25,7 @@ const inTrash = computed(() => view.value === "trash");
 const inSpam = computed(() => view.value === "spam");
 const canMarkSpam = computed(() => !["spam", "sent", "trash"].includes(view.value));
 const title = computed(() => {
+  if (view.value === "all") return "All Mail";
   if (!view.value.startsWith("tag:")) return view.value.charAt(0).toUpperCase() + view.value.slice(1);
   return tagList.value.find((t) => `tag:${t.id}` === view.value)?.name ?? "Tag";
 });
@@ -188,7 +189,7 @@ interface Done {
   /** For an action whose server reply says what to reverse, instead of `undo`. */
   undoAll?: () => Toast["undo"];
   /** Which messages the action will really change, so undo leaves the others alone. */
-  changes?: (m: { read: boolean; archived: boolean; tagIds: string[] }) => boolean;
+  changes?: (m: { id: string; read: boolean; archived: boolean; tagIds: string[] }) => boolean;
   /** A follow-up offer on the toast. */
   action?: Toast["action"];
 }
@@ -206,7 +207,7 @@ async function forSelected(fn: (ids: string[]) => Promise<unknown>, done: Done, 
     if (!threading.value) {
       const ids = keys;
       const byKey = new Map(rows.value.map((t) => [rowKey(t), t]));
-      const state = (id: string) => ({ read: !byKey.get(id)?.unread, archived: view.value === "archive", tagIds: byKey.get(id)?.tagIds ?? [] });
+      const state = (id: string) => ({ id, read: !byKey.get(id)?.unread, archived: view.value === "archive", tagIds: byKey.get(id)?.tagIds ?? [] });
       changed.push(...ids.filter((id) => done.changes?.(state(id)) ?? true));
       for (let i = 0; i < ids.length; i += 500) await fn(ids.slice(i, i + 500));
     } else {
@@ -320,7 +321,7 @@ function move(target: DropTarget, keys: string[], choice?: Allow) {
   if (target === "inbox") {
     if (inSpam.value) return rescue(keys, "Moved to inbox", undefined, undefined, choice);
     if (inTrash.value) return restore(keys);
-    return act({ archived: false }, { message: "Moved to inbox", undo: patch({ archived: true }), changes: (m) => m.archived }, keys);
+    return toInbox(keys);
   }
   if (target === "archive") {
     if (!stuck) return archive(keys);
@@ -332,6 +333,38 @@ function move(target: DropTarget, keys: string[], choice?: Allow) {
   const untag: Step = (ids) => tagMessages(ids, undefined, [tag]);
   if (stuck) return rescue(keys, "Tag added", add, untag, choice);
   return tagDropped(tag, keys, add, untag);
+}
+
+/** Groups message ids by the tags they had, for one tag call per tag. */
+function byTag(ids: string[], tagsOf: Map<string, string[]>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const id of ids) for (const t of tagsOf.get(id) ?? []) out.set(t, [...(out.get(t) ?? []), id]);
+  return out;
+}
+
+// The inbox is untagged mail, so moving mail there un-archives it and takes its tags off. Undo puts both back.
+function toInbox(keys: string[]) {
+  const tagsOf = new Map<string, string[]>();
+  const archived: string[] = [];
+  const untagged: string[] = [];
+  const changes = (m: { id: string; archived: boolean; tagIds: string[] }) => {
+    if (m.tagIds.length) tagsOf.set(m.id, m.tagIds);
+    if (m.archived) archived.push(m.id);
+    return m.archived || m.tagIds.length > 0;
+  };
+  const fn = async (ids: string[]) => {
+    await patchMessages(ids, { archived: false });
+    for (const [t, tids] of byTag(ids, tagsOf)) await tagMessages(tids, undefined, [t]);
+    untagged.push(...ids.filter((id) => tagsOf.has(id)));
+  };
+  const undoAll = (): Toast["undo"] => {
+    if (!archived.length && !untagged.length) return undefined;
+    return async () => {
+      for (const [t, tids] of byTag(untagged, tagsOf)) for (let i = 0; i < tids.length; i += 500) await tagMessages(tids.slice(i, i + 500), [t]);
+      await undoFor(archived, patch({ archived: true }))?.();
+    };
+  };
+  return forSelected(fn, { message: "Moved to inbox", undoAll, changes }, "all", keys);
 }
 
 // Tagging rows that all came from one sender also offers to tag that sender's new mail the same way.

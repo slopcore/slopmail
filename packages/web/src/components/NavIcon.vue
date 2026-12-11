@@ -2,6 +2,7 @@
 // Line icons for the nav and for actions that email apps have standard icons for, drawn on a 24px grid in the current text colour.
 const paths = {
   inbox: "M22 12h-6l-2 3h-4l-2-3H2M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+  "all-mail": "M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5",
   outbox: "M12 14V3M8 7l4-4 4 4M2 13h6l2 3h4l2-3h6v7H2z",
   sent: "M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z",
   archive: "M21 8v13H3V8M1 3h22v5H1zM10 12h4",

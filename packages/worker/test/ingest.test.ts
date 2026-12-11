@@ -222,17 +222,17 @@ describe("spam filing", () => {
     expect(v[0].value).toBe(`${new Date().toISOString().slice(0, 10)} 1`);
   });
 
-  it("ham goes to inbox", async () => {
+  it("ham is kept and tagged; tagged mail skips the inbox and doesn't ping", async () => {
     await tagged();
     const { e } = withAi(score(0.1));
     await deliver(fakeEmail(fx("plain.eml")), e);
     const m = await rows("SELECT * FROM messages");
     expect(m[0].spam).toBe(0);
-    expect(m[0].in_inbox).toBe(1);
+    expect(m[0].in_inbox).toBe(0); // the inbox is untagged mail; this shows under its tag and in All Mail
     expect(m[0].spam_check).toBe("checked");
     expect(m[0].spam_at).toBeNull();
     expect(await rows("SELECT * FROM message_tags")).toHaveLength(1);
-    expect(notifyAll).toHaveBeenCalledTimes(1);
+    expect(notifyAll).not.toHaveBeenCalled();
     // received counts every kept message, not only spam
     expect((await rows("SELECT received FROM spam_senders"))[0].received).toBe(1);
   });

@@ -1,6 +1,6 @@
 // Mirrors the Worker's response shapes (packages/worker/src/api/*). Keep field names identical.
 
-export type View = "inbox" | "sent" | "archive" | "trash" | "spam" | `tag:${string}` | `address:${string}`;
+export type View = "inbox" | "all" | "sent" | "archive" | "trash" | "spam" | `tag:${string}` | `address:${string}`;
 
 /** packages/worker/src/api/threads.ts */
 export interface ThreadSummary {
@@ -59,7 +59,10 @@ export interface Me {
 
 /** GET /api/counts (packages/worker/src/api/badge.ts, routes/push.ts) */
 export interface FolderCounts {
+  /** Untagged inbound mail; also drives the app badge and title. */
   inbox: number;
+  /** All Mail: inbound mail that isn't archived, spam or trashed, tagged or not. */
+  all: number;
   sent: number;
   archive: number;
   trash: number;

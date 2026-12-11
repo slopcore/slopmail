@@ -418,3 +418,65 @@ describe("in_inbox writers leave spam alone", () => {
     expect(await state(id)).toEqual({ in_inbox: 0, spam: 1 });
   });
 });
+
+describe("inbox is untagged mail; All Mail is everything not archived", () => {
+  const list = async (view: string) => (await get(`/api/threads?view=${view}`)).threads.map((t: any) => t.subject).sort();
+  const counts = async () => (await get("/api/counts")).counts;
+  const newTag = async (name: string) => (await (await send("POST", "/api/tags", { name })).json<any>()).tag.id as string;
+
+  it("tagging takes mail out of the inbox and keeps it in All Mail; removing the last tag brings it back", async () => {
+    const before = await list("all");
+    expect(before).toEqual(await list("inbox"));
+    const t = await newTag("deals");
+    const s1 = await idOf("s1");
+    await send("POST", "/api/messages/tags", { ids: [s1], add: [t] });
+    expect(await list("inbox")).not.toContain("Deal 1");
+    expect(await list("all")).toEqual(before);
+    expect(await list(`tag:${t}`)).toEqual(["Deal 1"]);
+    const c = await counts();
+    expect(c.all).toBe(c.inbox + 1);
+    await send("POST", "/api/messages/tags", { ids: [s1], remove: [t] });
+    expect(await list("inbox")).toContain("Deal 1");
+    expect((await counts()).all).toBe((await counts()).inbox);
+  });
+
+  it("All Mail leaves out archived, spam, trashed and sent mail, but shows skip-inbox mail", async () => {
+    await send("PATCH", "/api/messages", { ids: [await idOf("s1")], set: { archived: true } });
+    await send("PATCH", "/api/messages", { ids: [await idOf("s2")], set: { trashed: true } });
+    await send("POST", "/api/spam/mark", { ids: [await idOf("s3")] });
+    await env.DB.prepare("UPDATE messages SET in_inbox = 0 WHERE id = ?").bind(await idOf("o1")).run();
+    const all = await list("all");
+    expect(all).not.toContain("Deal 1");
+    expect(all).not.toContain("Deal 2");
+    expect(all).not.toContain("Deal 3");
+    expect(all).toContain("Other");
+    expect(await list("inbox")).not.toContain("Other");
+  });
+
+  it("un-archiving tagged mail returns it to All Mail and its tag, not the inbox", async () => {
+    const t = await newTag("keep");
+    const s1 = await idOf("s1");
+    await send("POST", "/api/messages/tags", { ids: [s1], add: [t] });
+    await send("PATCH", "/api/messages", { ids: [s1], set: { archived: true } });
+    await send("PATCH", "/api/messages", { ids: [s1], set: { archived: false } });
+    expect(await list("inbox")).not.toContain("Deal 1");
+    expect(await list("all")).toContain("Deal 1");
+  });
+
+  it("tagging a sender's existing mail moves it out of the inbox", async () => {
+    const t = await newTag("bob");
+    await send("PUT", `/api/senders/bob%40example.com/tags/${t}`, { applyToExisting: true });
+    const bobInInbox = await env.DB.prepare("SELECT count(*) AS n FROM messages WHERE lower(from_addr) = 'bob@example.com' AND in_inbox = 1").first<{ n: number }>();
+    expect(bobInInbox!.n).toBe(0);
+  });
+
+  it("rescuing tagged mail from spam puts it back under its tag, not the inbox", async () => {
+    const t = await newTag("rescued");
+    const s1 = await idOf("s1");
+    await send("POST", "/api/messages/tags", { ids: [s1], add: [t] });
+    await send("POST", "/api/spam/mark", { ids: [s1] });
+    await send("POST", "/api/spam/not-spam", { ids: [s1] });
+    expect(await list("inbox")).not.toContain("Deal 1");
+    expect(await list("all")).toContain("Deal 1");
+  });
+});

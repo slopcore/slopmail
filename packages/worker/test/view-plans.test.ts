@@ -2,9 +2,9 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { scanSql, viewWhere, type View } from "../src/api/threads";
 
-const views: View[] = ["inbox", "spam", "archive", "trash", "sent", "address:shop", "tag:t1"];
+const views: View[] = ["inbox", "all", "spam", "archive", "trash", "sent", "address:shop", "tag:t1"];
 const expected: Record<string, string> = {
-  inbox: "messages_v_inbox", spam: "messages_v_spam", archive: "messages_v_archive", trash: "messages_v_trash",
+  inbox: "messages_v_inbox", all: "messages_v_all", spam: "messages_v_spam", archive: "messages_v_archive", trash: "messages_v_trash",
   sent: "messages_v_sent", "address:shop": "messages_v_address", "tag:t1": "message_tags_view",
 };
 

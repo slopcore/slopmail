@@ -13,7 +13,6 @@ const dlg = ref<HTMLDialogElement>();
 const tagName = ref("");
 const listId = useId();
 let created: Tag | null = null; // kept so a retry after a failed save doesn't create it twice
-const skipInbox = ref(false);
 const applyToExisting = ref(false);
 const busy = ref(false);
 const error = ref("");
@@ -46,7 +45,7 @@ async function submit() {
     await setAddressRule(
       props.local,
       props.action === "tag"
-        ? { action: "tag", tagId, skipInbox: skipInbox.value, applyToExisting: applyToExisting.value }
+        ? { action: "tag", tagId, skipInbox: false, applyToExisting: applyToExisting.value }
         : { action: "delete", applyToExisting: applyToExisting.value },
     );
     emit("done");
@@ -70,7 +69,7 @@ async function submit() {
             <option v-for="t in tags" :key="t.id" :value="t.name"></option>
           </datalist>
         </label>
-        <label class="check"><input v-model="skipInbox" type="checkbox" name="skipInbox" /> Skip the inbox (archive on arrival)</label>
+        <p class="note">Tagged mail leaves the inbox and shows under its tag and in All Mail.</p>
       </template>
       <p v-else>New mail to this address will go to Trash.</p>
       <label class="check">

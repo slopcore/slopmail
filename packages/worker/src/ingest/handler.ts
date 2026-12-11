@@ -90,6 +90,8 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
     }
   }
 
+  // The inbox is untagged mail: anything tagged on arrival (address or sender rule) goes straight to its tags and All Mail.
+  const inInbox = !spam && !rule.skipInbox && tagIds.size === 0;
   const stmts = insertMessageStmts(env, {
     id,
     key,
@@ -98,7 +100,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
     local,
     threadId,
     parsed: p,
-    inInbox: !spam && !rule.skipInbox,
+    inInbox,
     spam: decision,
   });
   stmts.push(
@@ -137,12 +139,12 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
       }),
     );
 
-  // Mail that skips the inbox (tag + skip_inbox) must not ping: there is nothing new in the inbox to look at.
   if (decision.quotaExhausted) ctx.waitUntil(
       sendQuotaNotice(env, now).catch((e) => {
         console.error("spam quota notice failed", e instanceof Error ? e.message : String(e));
         return false;
       }),
     );
-  if (!spam && !rule.skipInbox) ctx.waitUntil(onStored(env, ctx, id));
+  // Mail that doesn't land in the inbox (tagged, skip-inbox or spam) must not ping: there is nothing new there to look at.
+  if (inInbox) ctx.waitUntil(onStored(env, ctx, id));
 }

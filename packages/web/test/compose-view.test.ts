@@ -13,7 +13,7 @@ vi.mock("../src/session", () => sess);
 vi.mock("../src/mail/sync", async () => {
   const { ref } = await import("vue");
   return {
-    folderCounts: ref({ inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} }),
+    folderCounts: ref({ inbox: 0, all: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} }),
     startSync: vi.fn(),
     stopSync: vi.fn(),
     syncNow: vi.fn(),

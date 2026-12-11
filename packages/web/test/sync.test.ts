@@ -214,7 +214,7 @@ describe("live sync controller", () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(ws.close).toHaveBeenCalled();
-    expect(sync.folderCounts.value).toEqual({ inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} });
+    expect(sync.folderCounts.value).toEqual({ inbox: 0, all: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} });
     expect(document.title).toBe("slopmail");
     expect(clearBadge).toHaveBeenCalled();
 

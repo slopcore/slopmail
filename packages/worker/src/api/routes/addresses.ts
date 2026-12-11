@@ -109,9 +109,8 @@ addressRoutes.put("/:local", async (c) => {
           )
           .bind(tagId, local),
       );
-      if (skipInbox) {
-        stmts.push(db.prepare("UPDATE messages SET in_inbox = 0 WHERE recipient_local = ? AND trashed_at IS NULL AND spam = 0").bind(local));
-      }
+      // Tagged mail leaves the inbox, with or without skip_inbox.
+      stmts.push(db.prepare("UPDATE messages SET in_inbox = 0 WHERE recipient_local = ? AND trashed_at IS NULL AND spam = 0").bind(local));
     }
   }
   if (affected > 0) stmts.push(bumpMailboxRevStmt(db));

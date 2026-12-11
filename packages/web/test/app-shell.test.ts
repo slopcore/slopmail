@@ -9,13 +9,13 @@ const { fetchTags, startSync, stopSync } = vi.hoisted(() => ({
   startSync: vi.fn(),
   stopSync: vi.fn(),
 }));
-const folderCounts = vi.hoisted(() => ({ value: { inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} } as FolderCounts }));
+const folderCounts = vi.hoisted(() => ({ value: { inbox: 0, all: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} } as FolderCounts }));
 
 vi.mock("../src/api/endpoints", () => ({ tags: (...a: unknown[]) => fetchTags(...a) }));
 vi.mock("../src/session", () => ({ getMe: vi.fn().mockResolvedValue({ domain: "example.test", hostname: "h", version: "1", vapidPublicKey: "", threading: true }) }));
 vi.mock("../src/mail/sync", async () => {
   const { ref } = await import("vue");
-  const counts = ref<FolderCounts>({ inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} });
+  const counts = ref<FolderCounts>({ inbox: 0, all: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} });
   Object.defineProperty(folderCounts, "value", {
     get: () => counts.value,
     set: (v: FolderCounts) => {
@@ -33,7 +33,7 @@ beforeEach(() => {
   fetchTags.mockReset().mockResolvedValue({ tags: [] });
   startSync.mockReset();
   stopSync.mockReset();
-  folderCounts.value = { inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} };
+  folderCounts.value = { inbox: 0, all: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} };
 });
 
 describe("app shell brand", () => {
@@ -64,6 +64,7 @@ describe("app shell brand", () => {
     });
     folderCounts.value = {
       inbox: 12,
+      all: 16,
       sent: 1,
       archive: 0,
       trash: 999,
@@ -84,7 +85,12 @@ describe("app shell brand", () => {
     };
 
     expect(countIn("/view/inbox")).toBe("12");
+    expect(countIn("/view/all")).toBe("16");
     expect(countIn("/view/sent")).toBe("1");
+    // All Mail sits after the tags, directly above Sent.
+    const links = w.findAll("nav.nav a").map((a) => a.attributes("href"));
+    expect(links.indexOf("/view/all")).toBe(links.indexOf("/view/sent") - 1);
+    expect(links.indexOf("/view/all")).toBeGreaterThan(links.indexOf(`/view/${encodeURIComponent("tag:t2")}`));
     expect(countIn("/view/archive")).toBeNull();
     expect(countIn("/view/trash")).toBe("999+");
     expect(countIn("/view/spam")).toBe("999+");

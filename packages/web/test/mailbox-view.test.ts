@@ -217,6 +217,39 @@ describe("MailboxView", () => {
     expect(ep.thread).not.toHaveBeenCalled();
   });
 
+  it("dropping tagged mail on Inbox takes its tags off and un-archives it; undo puts both back", async () => {
+    ep.thread.mockResolvedValue({
+      messages: [
+        { id: "m1", direction: "in", archived: true, read: true, tagIds: ["tg1", "tg2"] },
+        { id: "m2", direction: "in", archived: false, read: true, tagIds: ["tg1"] },
+        { id: "m3", direction: "in", archived: false, read: true, tagIds: [] },
+      ],
+    });
+    ep.patchMessages.mockResolvedValue({ updated: 3 });
+    ep.tagMessages.mockResolvedValue({ ok: true });
+    const { w } = await mountView(encodeURIComponent("tag:tg1"));
+    await w.get(".row").trigger("dragstart");
+    expect(rowDrag.value!.accepts("inbox")).toBe(true);
+    rowDrag.value!.drop("inbox");
+    await flushPromises();
+    expect(ep.patchMessages).toHaveBeenCalledWith(["m1", "m2", "m3"], { archived: false });
+    expect(ep.tagMessages).toHaveBeenCalledWith(["m1", "m2"], undefined, ["tg1"]);
+    expect(ep.tagMessages).toHaveBeenCalledWith(["m1"], undefined, ["tg2"]);
+    expect(toast.value?.message).toBe("Moved to inbox");
+    ep.tagMessages.mockClear();
+    ep.patchMessages.mockClear();
+    await toast.value!.undo!();
+    expect(ep.tagMessages).toHaveBeenCalledWith(["m1", "m2"], ["tg1"]);
+    expect(ep.tagMessages).toHaveBeenCalledWith(["m1"], ["tg2"]);
+    expect(ep.patchMessages).toHaveBeenCalledWith(["m1"], { archived: true });
+  });
+
+  it("All Mail lists the 'all' view under its own title", async () => {
+    const { w } = await mountView("all");
+    expect(ep.threads).toHaveBeenCalledWith("all", undefined);
+    expect(w.text()).toContain("All Mail");
+  });
+
   it("uses trash=1 when acting in the trash view", async () => {
     ep.thread.mockResolvedValue({ messages: [{ id: "m1" }] });
     ep.patchMessages.mockResolvedValue({ updated: 1 });

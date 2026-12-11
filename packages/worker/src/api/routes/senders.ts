@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../app";
 import { bumpMailboxRevStmt } from "../rev";
 import { getExecutionCtx, notifyHub } from "../../live/hub";
+import { leaveInboxIfTagged } from "../inbox";
 
 /** Sender rules: new mail from an address gets a tag ("always tag mail from this sender"). Applied in ingest/handler.ts. */
 export const senderRoutes = new Hono<AppEnv>();
@@ -51,6 +52,8 @@ senderRoutes.put("/:address/tags/:tagId", async (c) => {
         db
           .prepare(`INSERT OR IGNORE INTO message_tags (message_id, tag_id, received_at) SELECT id, ?, received_at FROM messages WHERE ${where}`)
           .bind(tagId, address),
+        // Tagged mail leaves the inbox.
+        db.prepare(leaveInboxIfTagged(where)).bind(address),
         bumpMailboxRevStmt(db),
       );
     }
