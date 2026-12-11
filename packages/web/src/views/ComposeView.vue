@@ -328,8 +328,9 @@ async function toOutbox() {
 h1 { margin-block: 0.5rem 1rem; }
 fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 0.5rem; min-inline-size: 0; }
 .from, .row { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: 0.5rem; align-items: center; }
-.addr { display: flex; align-items: center; gap: 0.25rem; min-inline-size: 0; }
-.addr input { flex: 1 1 6rem; min-inline-size: 0; max-inline-size: 16rem; }
+.addr { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; min-inline-size: 0; }
+/* The domain moves under the field as a whole when it doesn't fit beside it, instead of breaking mid-word. */
+.addr input { flex: 1 1 4rem; min-inline-size: 0; max-inline-size: 16rem; }
 .domain { color: var(--text-muted); overflow-wrap: anywhere; min-inline-size: 0; }
 .row input { inline-size: 100%; }
 /* Grows with its text where supported (field-sizing), otherwise rows="14". */

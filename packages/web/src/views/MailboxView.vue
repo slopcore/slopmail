@@ -526,8 +526,10 @@ async function refresh() {
 /* The actions float at the bottom while something is selected, so the list never moves when a box is ticked. */
 .bar { visibility: hidden; padding: 0.375rem 0.5rem; border: 2px solid var(--edge); background: var(--surface); box-shadow: 4px 4px 0 var(--shadow); z-index: 1; }
 .bar.selecting { visibility: visible; }
-.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.125rem; }
-.count { margin-inline-start: auto; padding-inline-end: 0.25rem; color: var(--text-muted); }
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; }
+/* The count takes what's left of the row, down to its longest word, so on a phone it wraps inside the bar
+   ("1 / selected") before it drops below the buttons on a line of its own. */
+.count { flex: 1 0 0; min-inline-size: min-content; padding-inline-end: 0.25rem; color: var(--text-muted); font-size: 0.875em; text-align: end; line-height: 1.2; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .msg { margin: 0; padding: 0.75rem; color: var(--text-muted); }
 .trash-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }

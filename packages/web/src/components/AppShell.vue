@@ -197,8 +197,9 @@ function search() {
   /* Above positioned content (message rows), which would otherwise paint over the header. */
   z-index: 2;
   display: flex;
-  /* With large text, Search drops to its own line rather than shrinking to nothing. */
+  /* With large text, Search drops to its own line rather than shrinking to nothing (see .search). */
   flex-wrap: wrap;
+  container: top-bar / inline-size;
   gap: 0.5rem 0.75rem;
   align-items: center;
   padding: max(0.5rem, var(--safe-top)) 0.75rem 0.5rem;
@@ -255,8 +256,18 @@ function search() {
   position: relative;
   display: flex;
   align-items: center;
-  flex: 1 1 6rem; /* small enough that the cog stays on the top line of a 320px phone */
+  flex: 1 1 6rem;
   min-inline-size: 0;
+}
+/* When the top line can't fit Search at a usable width (a small phone, or a phone with a larger text size),
+   Search takes the whole second line and Settings stays on the first, at the right. Left to flex-wrap alone,
+   the Settings cog would be the item that wraps, on a line by itself. The line needs about
+   3 x 44px of buttons + 11.4rem (logo, gaps, 6rem of Search), so 19.75rem is enough from a 16px root up. */
+@container top-bar (width < 19.75rem) {
+  .search {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 .search .nav-icon {
   position: absolute;
