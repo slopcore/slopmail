@@ -30,7 +30,7 @@ self.addEventListener("install", (event) => {
         } catch {
           // dev or offline: minimal shell only
         }
-        await Promise.all([...new Set(["/", "/manifest.webmanifest", "/logo.svg", ...urls])].map((u) => precache(cache, u)));
+        await Promise.all([...new Set(["/", "/boot.js", "/manifest.webmanifest", "/logo.svg", ...urls])].map((u) => precache(cache, u)));
       } catch {
         // cache failures must never block installation (push depends on it)
       }

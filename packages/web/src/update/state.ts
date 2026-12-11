@@ -109,15 +109,76 @@ export interface ApplyHooks {
   waitMs?: number;
 }
 
-/** Updates the Worker and service worker caches, then reloads the page onto the new version. */
-export async function reloadForNewVersion(): Promise<void> {
+/** The hashed bundle files (/assets/...) an index.html loads. */
+export function shellAssets(html: string): string[] {
+  const urls = new Set<string>();
+  for (const m of html.matchAll(/\b(?:src|href)="(\/assets\/[^"]+)"/g)) urls.add(m[1]!);
+  return [...urls];
+}
+
+/**
+ * True when "/" and the files it names are served by the same release. Right after a deploy, Cloudflare
+ * can answer some requests from the new release and some from the old one for a little while. A file
+ * the answering release doesn't have comes back as index.html (the single-page-app fallback, status 200),
+ * which the browser refuses as a script or stylesheet (nosniff): a blank page, or a page without CSS.
+ */
+export async function shellReady(fetchFn: typeof fetch = fetch): Promise<boolean> {
+  try {
+    const page = await fetchFn("/", { cache: "no-store", credentials: "same-origin" });
+    if (!page.ok) return false;
+    const assets = shellAssets(await page.text());
+    const results = await Promise.all(
+      assets.map(async (u) => {
+        const res = await fetchFn(u, { cache: "no-cache", credentials: "same-origin" });
+        await res.arrayBuffer().catch(() => {});
+        return res.ok && !/text\/html/i.test(res.headers.get("content-type") ?? "");
+      }),
+    );
+    return results.every(Boolean);
+  } catch {
+    return false;
+  }
+}
+
+export interface ReloadHooks {
+  sleep?: (ms: number) => Promise<void>;
+  ready?: () => Promise<boolean>;
+  reload?: () => void;
+  /** Longest wait for the new release's files to be served, before reloading anyway. */
+  waitMs?: number;
+}
+
+/** Waits (bounded) until a newly found service worker has taken over, so it doesn't swap caches mid-load. */
+async function serviceWorkerSettled(reg: ServiceWorkerRegistration | undefined, ms: number): Promise<void> {
+  const sw = reg?.installing ?? reg?.waiting;
+  if (!sw) return;
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      if (sw.state === "activated" || sw.state === "redundant") resolve();
+    };
+    sw.addEventListener("statechange", done);
+    setTimeout(resolve, ms);
+    done();
+  });
+}
+
+/**
+ * Reloads onto the new version once it's whole: waits until "/" and its files come from the new release,
+ * lets the new service worker install and take over, then reloads.
+ */
+export async function reloadForNewVersion(hooks: ReloadHooks = {}): Promise<void> {
+  const sleep = hooks.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const ready = hooks.ready ?? (() => shellReady());
+  const attempts = Math.max(1, Math.ceil((hooks.waitMs ?? 20_000) / 1000));
+  for (let i = 0; i < attempts && !(await ready()); i++) await sleep(1000);
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     await reg?.update();
+    await serviceWorkerSettled(reg, 10_000);
   } catch {
     // the next navigation picks up the new service worker anyway
   }
-  location.reload();
+  (hooks.reload ?? (() => location.reload()))();
 }
 
 /**

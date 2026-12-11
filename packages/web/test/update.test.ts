@@ -13,7 +13,20 @@ import { ApiError } from "../src/api/client";
 import UpdateBanner from "../src/components/UpdateBanner.vue";
 import UpdateModal from "../src/components/UpdateModal.vue";
 import UpdatePanel from "../src/components/UpdatePanel.vue";
-import { APP_VERSION, applyUpdate, autoReload, bundleIsStale, compareVersions, maybeRepair, resetUpdateState, UPDATE_PHASES, update } from "../src/update/state";
+import {
+  APP_VERSION,
+  applyUpdate,
+  autoReload,
+  bundleIsStale,
+  compareVersions,
+  maybeRepair,
+  reloadForNewVersion,
+  resetUpdateState,
+  shellAssets,
+  shellReady,
+  UPDATE_PHASES,
+  update,
+} from "../src/update/state";
 
 const status = (o: Partial<UpdateStatus> = {}): UpdateStatus => ({
   current: "0.1.0",
@@ -318,5 +331,62 @@ describe("autoReload", () => {
     vi.runAllTimers();
     expect(reload).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+});
+
+describe("reloading onto a new release", () => {
+  const INDEX = `<script src="/boot.js"></script>
+<script type="module" crossorigin src="/assets/index-NEW.js"></script>
+<link rel="stylesheet" crossorigin href="/assets/index-NEW.css">`;
+  const html = (body = INDEX) => new Response(body, { status: 200, headers: { "content-type": "text/html" } });
+  const file = (type: string) => new Response("x", { status: 200, headers: { "content-type": type } });
+
+  it("finds the bundle files an index.html loads", () => {
+    expect(shellAssets(INDEX)).toEqual(["/assets/index-NEW.js", "/assets/index-NEW.css"]);
+  });
+
+  it("is ready only when the page's own files come back as files", async () => {
+    const serve = (assets: "new" | "fallback") =>
+      vi.fn(async (u: RequestInfo | URL) => (u === "/" ? html() : assets === "new" ? file(String(u).endsWith(".css") ? "text/css" : "text/javascript") : html()));
+    // The old release answers a file it doesn't have with index.html (the single-page-app fallback).
+    expect(await shellReady(serve("fallback") as typeof fetch)).toBe(false);
+    const ok = serve("new");
+    expect(await shellReady(ok as typeof fetch)).toBe(true);
+    expect(ok.mock.calls.map((c) => c[0])).toEqual(["/", "/assets/index-NEW.js", "/assets/index-NEW.css"]);
+    expect(await shellReady((async () => new Response("", { status: 503 })) as typeof fetch)).toBe(false);
+    expect(await shellReady((async () => { throw new TypeError("offline"); }) as typeof fetch)).toBe(false);
+    expect(await shellReady((async () => html("<p>dev</p>")) as typeof fetch)).toBe(true);
+  });
+
+  it("waits until the new release is whole before reloading, and reloads anyway after a while", async () => {
+    const ready = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValue(true);
+    const sleep = vi.fn(async () => {});
+    const reload = vi.fn();
+    await reloadForNewVersion({ ready, sleep, reload });
+    expect(ready).toHaveBeenCalledTimes(3);
+    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledOnce();
+
+    const never = vi.fn(async () => false);
+    const reload2 = vi.fn();
+    await reloadForNewVersion({ ready: never, sleep, reload: reload2, waitMs: 5000 });
+    expect(never).toHaveBeenCalledTimes(5);
+    expect(reload2).toHaveBeenCalledOnce();
+  });
+
+  it("lets a new service worker take over before reloading", async () => {
+    const sw = Object.assign(new EventTarget(), { state: "installing" as ServiceWorkerState });
+    const reg = { installing: sw, waiting: null, update: vi.fn(async () => {}) };
+    Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: { getRegistration: async () => reg } });
+    const reload = vi.fn();
+    const p = reloadForNewVersion({ ready: async () => true, reload });
+    await flushPromises();
+    expect(reg.update).toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    sw.state = "activated";
+    sw.dispatchEvent(new Event("statechange"));
+    await p;
+    expect(reload).toHaveBeenCalledOnce();
+    delete (navigator as { serviceWorker?: unknown }).serviceWorker;
   });
 });

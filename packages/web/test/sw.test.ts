@@ -187,6 +187,7 @@ describe("sw install", () => {
     expect(keys).toContain("/assets/b.js");
     expect(keys).toContain("/");
     expect(keys).toContain("/logo.svg");
+    expect(keys).toContain("/boot.js");
     expect(keys).not.toContain("/assets/a.js");
     expect(keys).not.toContain("/index.html");
   });
