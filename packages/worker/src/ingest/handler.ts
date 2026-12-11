@@ -76,6 +76,19 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
     addressIsNew: rule.created,
   });
   const spam = decision.spam;
+  const tagIds = new Set<string>();
+  if (!spam) {
+    if (rule.action === "tag" && rule.tagId) tagIds.add(rule.tagId);
+    // Sender rules are best-effort: a failed lookup must never drop mail.
+    try {
+      const { results } = await env.DB.prepare("SELECT tag_id FROM sender_tags WHERE address = lower(?)")
+        .bind(p.fromAddr)
+        .all<{ tag_id: string }>();
+      for (const r of results) tagIds.add(r.tag_id);
+    } catch (e) {
+      console.error("sender rule lookup failed", e instanceof Error ? e.message : String(e));
+    }
+  }
 
   const stmts = insertMessageStmts(env, {
     id,
@@ -93,8 +106,8 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
       "INSERT INTO spam_senders (address, received) VALUES (lower(?), 1) ON CONFLICT(address) DO UPDATE SET received = received + 1",
     ).bind(p.fromAddr),
   );
-  if (!spam && rule.action === "tag" && rule.tagId) {
-    stmts.push(env.DB.prepare("INSERT INTO message_tags (message_id, tag_id, received_at) VALUES (?, ?, ?)").bind(id, rule.tagId, now));
+  for (const tagId of tagIds) {
+    stmts.push(env.DB.prepare("INSERT INTO message_tags (message_id, tag_id, received_at) VALUES (?, ?, ?)").bind(id, tagId, now));
   }
   if (decision.check === "checked" || decision.check === "failed") stmts.push(countAiCheckStmt(env.DB, now));
   stmts.push(bumpMailboxRevStmt(env.DB));

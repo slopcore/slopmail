@@ -18,6 +18,8 @@ const ep = vi.hoisted(() => ({
   undoNotSpam: vi.fn(),
   markSpam: vi.fn(),
   allowSenders: vi.fn(),
+  senderTagList: vi.fn(),
+  addSenderTag: vi.fn(),
 }));
 vi.mock("../src/api/endpoints", () => ep);
 
@@ -75,6 +77,7 @@ beforeEach(() => {
   ep.tags.mockResolvedValue({ tags: [{ id: "tg1", name: "Receipts", color: null }] });
   ep.addresses.mockResolvedValue({ addresses: [], nextCursor: null });
   ep.threads.mockResolvedValue({ threads: [row()], nextCursor: null });
+  ep.senderTagList.mockResolvedValue({ rules: [] });
 });
 
 describe("MailboxView", () => {
@@ -128,6 +131,34 @@ describe("MailboxView", () => {
     expect(ep.tagMessages).toHaveBeenCalledWith(["m1", "m0"], ["g1"]);
     await toast.value!.undo!();
     expect(ep.tagMessages).toHaveBeenLastCalledWith(["m1"], undefined, ["g1"]);
+  });
+
+  it("tagging one sender's row offers to always tag their mail", async () => {
+    ep.threads.mockResolvedValue({ threads: [row({ sender: { name: "Shop", address: "Orders@Shop.com" } })], nextCursor: null });
+    ep.thread.mockResolvedValue({ messages: [{ id: "m1", tagIds: [] }] });
+    ep.tagMessages.mockResolvedValue({ ok: true });
+    ep.addSenderTag.mockResolvedValue({ affected: 0 });
+    const { w } = await mountView();
+    await w.get(".row").trigger("dragstart");
+    rowDrag.value!.drop("tag:tg1");
+    await flushPromises();
+    expect(toast.value?.message).toBe("Tag added. Always tag mail from orders@shop.com?");
+    expect(toast.value?.undo).toBeTypeOf("function");
+    expect(await toast.value!.action!.run()).toBe("New mail from orders@shop.com will be tagged Receipts");
+    expect(ep.addSenderTag).toHaveBeenCalledWith("orders@shop.com", "tg1");
+  });
+
+  it("doesn't offer it again for a sender that already has the rule", async () => {
+    ep.threads.mockResolvedValue({ threads: [row({ sender: { name: "Shop", address: "orders@shop.com" } })], nextCursor: null });
+    ep.senderTagList.mockResolvedValue({ rules: [{ address: "orders@shop.com", tagId: "tg1", createdAt: 1 }] });
+    ep.thread.mockResolvedValue({ messages: [{ id: "m1", tagIds: [] }] });
+    ep.tagMessages.mockResolvedValue({ ok: true });
+    const { w } = await mountView();
+    await w.get(".row").trigger("dragstart");
+    rowDrag.value!.drop("tag:tg1");
+    await flushPromises();
+    expect(toast.value?.message).toBe("Tag added");
+    expect(toast.value?.action).toBeUndefined();
   });
 
   it.each([

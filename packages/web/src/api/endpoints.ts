@@ -15,6 +15,7 @@ import type {
   PushSubscriptionInput,
   SendRequest,
   SendResponse,
+  SenderTag,
   SessionRow,
   SpamSettings,
   Tag,
@@ -84,6 +85,11 @@ export const removeAllowed = (address: string) =>
   api<{ ok: true }>(`/api/spam/allow/${encodeURIComponent(address)}`, { method: "DELETE" });
 export const allowAddress = (address: string) =>
   api<{ ok: true }>(`/api/spam/allow/${encodeURIComponent(address)}`, { method: "PUT" });
+export const senderTagList = () => api<{ rules: SenderTag[] }>("/api/senders/tags");
+const senderTagPath = (address: string, tagId: string) => `/api/senders/${encodeURIComponent(address)}/tags/${encodeURIComponent(tagId)}`;
+export const addSenderTag = (address: string, tagId: string, applyToExisting = false) =>
+  withSync(api<{ affected: number }>(senderTagPath(address, tagId), { method: "PUT", json: { applyToExisting } }));
+export const removeSenderTag = (address: string, tagId: string) => api<{ ok: true }>(senderTagPath(address, tagId), { method: "DELETE" });
 export const imageAllowList = () => api<{ addresses: AllowedSender[] }>("/api/images/allow");
 export const allowImages = (address: string) =>
   api<{ ok: true }>(`/api/images/allow/${encodeURIComponent(address)}`, { method: "PUT" });

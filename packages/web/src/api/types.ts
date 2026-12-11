@@ -232,6 +232,13 @@ export interface SpamSettings {
 }
 
 /** GET /api/spam/allow */
+/** packages/worker/src/api/routes/senders.ts: new mail from `address` gets `tagId`. */
+export interface SenderTag {
+  address: string;
+  tagId: string;
+  createdAt: number;
+}
+
 export interface AllowedSender {
   address: string;
   createdAt: number;

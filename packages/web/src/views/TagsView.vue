@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { ApiError } from "../api/client";
 import NavIcon from "../components/NavIcon.vue";
 import { createTag, deleteTag, renameTag, tags as fetchTags } from "../api/endpoints";
 import type { Tag } from "../api/types";
 import { notifyTagsChanged, tagsChanged } from "../mail/events";
+import { loadSenderTags, senderTags, stopTaggingSender } from "../mail/senderTags";
 
 const list = ref<Tag[]>([]);
 const error = ref("");
@@ -31,6 +32,28 @@ onMounted(async () => {
   }
   loaded.value = true;
 });
+
+// Senders whose new mail is tagged automatically ("Always" in the tags dialog).
+const rulesError = ref("");
+const rulesLoaded = ref(false);
+onMounted(async () => {
+  try {
+    await loadSenderTags();
+  } catch {
+    rulesError.value = "Could not load sender rules.";
+  }
+  rulesLoaded.value = true;
+});
+const tagName = (id: string) => list.value.find((t) => t.id === id)?.name;
+const senderRules = computed(() => senderTags.value.filter((r) => tagName(r.tagId) !== undefined));
+async function stopRule(address: string, tagId: string) {
+  rulesError.value = "";
+  try {
+    await stopTaggingSender(address, tagId);
+  } catch {
+    rulesError.value = "Could not remove the rule.";
+  }
+}
 
 // Bumped by each edit made here, so a reload asked for before it can't undo it.
 let edits = 0;
@@ -144,6 +167,19 @@ async function confirmDelete() {
         </template>
       </li>
     </ul>
+    <section class="senders" aria-labelledby="sender-rules-h">
+      <h3 id="sender-rules-h">Tagged by sender</h3>
+      <p class="hint">New mail from these senders gets the tag. Add one with “Always” after tagging a message.</p>
+      <p v-if="rulesError" role="alert" class="error">{{ rulesError }}</p>
+      <p v-else-if="rulesLoaded && !senderRules.length" class="hint">No senders yet.</p>
+      <ul class="list">
+        <li v-for="r in senderRules" :key="`${r.address} ${r.tagId}`">
+          <span class="name">{{ r.address }}</span>
+          <span class="rule-tag">{{ tagName(r.tagId) }}</span>
+          <button type="button" class="quiet" :aria-label="`Stop tagging mail from ${r.address} as ${tagName(r.tagId)}`" @click="stopRule(r.address, r.tagId)">Remove</button>
+        </li>
+      </ul>
+    </section>
     <dialog v-if="pendingDelete" ref="dlg" aria-labelledby="del-h" @close="pendingDelete = null">
       <h2 id="del-h">Delete “{{ pendingDelete.name }}”?</h2>
       <p>Messages keep their other tags; untagged ones return to the inbox</p>
@@ -173,4 +209,7 @@ input[type="color"] { inline-size: 3rem; min-block-size: var(--target-size); pad
 .hint { color: var(--text-muted); }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
 .danger { color: var(--danger); }
+.senders { margin-block-start: 1.5rem; }
+.senders h3 { margin-block: 0 0.25rem; }
+.rule-tag { color: var(--text-muted); overflow-wrap: anywhere; }
 </style>

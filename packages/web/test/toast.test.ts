@@ -49,4 +49,17 @@ describe("toast", () => {
     await flushPromises();
     expect(w.get(".toast").text()).toContain("Couldn't undo");
   });
+
+  it("shows an offer next to Undo; pressing it replaces the toast with what it did", async () => {
+    const w = mount(ToastHost);
+    const run = vi.fn(async () => "New mail from a@b.c will be tagged X");
+    showToast("Tag added. Always tag mail from a@b.c?", async () => {}, { label: "Always", run });
+    await flushPromises();
+    expect(w.get("p.sr-only").text()).toContain("Always available");
+    await w.get("button[data-action='toast-action']").trigger("click");
+    await flushPromises();
+    expect(run).toHaveBeenCalledOnce();
+    expect(w.get(".toast").text()).toContain("New mail from a@b.c will be tagged X");
+    expect(w.find("button[data-action='undo']").exists()).toBe(false);
+  });
 });
