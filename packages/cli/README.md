@@ -73,7 +73,7 @@ slopmail is designed to run comfortably on free tiers for personal use:
 
 - **Your data stays in your Cloudflare account.** Messages, attachments, metadata, and passkey credentials live only in your own D1 database and R2 bucket.
 - **No telemetry or hosted control plane.** The CLI talks directly to the Cloudflare API (and the Resend API if you opt in to outbound email).
-- **Credentials are not stored on disk.** Your Cloudflare and Resend API tokens are kept in memory for the duration of the CLI session and scrubbed from error messages. If you turn on updates from the web app (below), a separate token limited to Workers Scripts · Edit is stored as a secret in your Worker.
+- **Credentials are not stored on disk.** Your Cloudflare and Resend API tokens are kept in memory for the duration of the CLI session and scrubbed from error messages. If you turn on updates from the web app (below), a separate token limited to Workers Scripts · Edit is stored as a secret in your Worker. If you allow one-click DNS fixes (below), another token limited to DNS · Edit on that domain's zone is stored too.
 - **Passkey authentication.** Mailbox access uses WebAuthn passkeys with no passwords to leak.
 
 ## App icon badge
@@ -89,6 +89,12 @@ To update from the command line:
 ```bash
 npx slopmail@latest example.com
 ```
+
+### DNS checks and one-click fixes
+
+**Settings › Domain** in the web app checks your domain's mail DNS: MX, SPF, DKIM, DMARC, Resend's return path, DNSSEC, MTA-STS, TLS-RPT and BIMI, with step-by-step instructions for anything missing or weak.
+
+It can also fix SPF, DMARC, the return path, missing Cloudflare MX records and TLS reporting itself. During install or upgrade the CLI asks whether to allow this; if you do (and your CLI token has **Account · Account API Tokens · Edit**), it creates a token limited to **Zone · DNS · Edit** on that one zone and stores it in the Worker. Each fix needs a passkey check, and the Worker only writes the records its own checks work out: the web app names the checks to fix, never the records, and it never deletes MX records. Removing the domain deletes the token.
 
 ### Updates from the web app
 

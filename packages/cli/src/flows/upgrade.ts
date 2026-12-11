@@ -4,6 +4,7 @@ import { installConfig, schedulerConfig, type WranglerCtx } from "../wrangler.js
 import type { Deps } from "./install.js";
 import { SPAM_CHECKING_NOTE, sanitizeError, withSpinner } from "./shared.js";
 import { turnOnWebUpdates } from "./webUpdates.js";
+import { turnOnDnsFixes } from "./dnsFixes.js";
 
 export type UpgradeOutcome = "upgraded" | "current" | "refused-downgrade";
 
@@ -15,6 +16,7 @@ export async function upgradeInstall(
   const cmp = compareVersions(install.version, CLI_VERSION);
   if (cmp === 0) {
     await turnOnWebUpdates(deps, install);
+    await turnOnDnsFixes(deps, install);
     return "current";
   }
   if (cmp > 0) {
@@ -79,6 +81,7 @@ export async function upgradeInstall(
   if (!install.hasAi) deps.ui.note(SPAM_CHECKING_NOTE);
 
   await turnOnWebUpdates(deps, install);
+  await turnOnDnsFixes(deps, install);
 
   const redeployScheduler = opts?.redeployScheduler ?? true;
   if (redeployScheduler) {

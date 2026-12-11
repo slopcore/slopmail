@@ -16,6 +16,7 @@ import { defaultExportDir, exportInstall, formatBytes } from "./export.js";
 import type { Deps } from "./install.js";
 import { sanitizeError, withSpinner } from "./shared.js";
 import { revokeUpdateTokens } from "./webUpdates.js";
+import { revokeDnsTokens } from "./dnsFixes.js";
 
 const SCHEDULER_WORKER = "slopmail-scheduler";
 
@@ -166,6 +167,7 @@ export async function removeInstall(
 
         await deleteWorker(deps.cf, install.worker);
         await revokeUpdateTokens(deps.cf, install.domain);
+        await revokeDnsTokens(deps.cf, install.domain);
         await emptyR2(deps.cf, install.r2Bucket);
         await deleteR2(deps.cf, install.r2Bucket);
 

@@ -224,7 +224,7 @@ describe("upgrade flow", () => {
   });
 
   it("returns 'current' and makes no calls when versions are equal", async () => {
-    const install = { ...makeInstall({ domain: "example.com", version: CLI_VERSION }), webUpdates: true };
+    const install = { ...makeInstall({ domain: "example.com", version: CLI_VERSION }), webUpdates: true, dnsFixes: true };
     const { deps, cfRequest, applyMigrations, deployInstall, deployScheduler } = makeDeps([
       install,
     ]);

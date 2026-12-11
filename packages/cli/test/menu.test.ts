@@ -174,6 +174,7 @@ function makeInstall(overrides: Partial<Install> & { domain: string }): Install 
     hasResendKey: overrides.hasResendKey ?? false,
     hasAi: overrides.hasAi ?? false,
     webUpdates: overrides.webUpdates ?? false,
+    dnsFixes: overrides.dnsFixes ?? false,
     vars: overrides.vars ?? {
       DOMAIN: overrides.domain,
       HOSTNAME: overrides.hostname ?? `mail.${overrides.domain}`,

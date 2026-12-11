@@ -13,6 +13,10 @@ export interface RecordFix {
   priority?: number;
   /** Replace a record that is there now (rather than add one). */
   replaces?: string;
+  /** Records with this content (same type and name) to delete, e.g. duplicate SPF records merged into this one. */
+  removes?: string[];
+  /** Safe for the Fix button to write by itself (src/domain/fix.ts). */
+  auto?: boolean;
 }
 
 /** A line of guidance, or a block of text to copy (a file or code). */
@@ -28,11 +32,15 @@ export interface DomainCheck {
   /** The records that are there now, as text. */
   found: string[];
   fix: { steps: Step[]; records: RecordFix[] } | null;
+  /** The Fix button can apply this check's records (the install has a DNS token, and they're safe to write). */
+  autoFix: boolean;
 }
 
 export interface DomainReport {
   domain: string;
   sendingEnabled: boolean;
+  /** The install holds a token that can edit this zone's DNS (set up by the CLI). */
+  canFix: boolean;
   checkedAt: number;
   checks: DomainCheck[];
 }
@@ -55,7 +63,8 @@ interface Ctx {
   fetch: Fetch;
 }
 
-type Partial_ = Omit<DomainCheck, "id" | "label" | "about">;
+type Partial_ = Omit<DomainCheck, "id" | "label" | "about" | "autoFix">;
+const auto = (r: RecordFix): RecordFix => ({ ...r, auto: true });
 
 // ---------- MX ----------
 
@@ -73,7 +82,7 @@ async function checkMx({ r, domain }: Ctx): Promise<Partial_> {
       status: "fail",
       summary: mx.length ? "The domain says it accepts no mail (a null MX record), so nothing reaches you." : "No MX records, so mail sent to you has nowhere to go.",
       found,
-      fix: { steps: mx.length ? ["Delete the MX record whose value is “.”.", ...enableSteps] : enableSteps, records: cfRecords },
+      fix: { steps: mx.length ? ["Delete the MX record whose value is “.”.", ...enableSteps] : enableSteps, records: mx.length ? cfRecords : cfRecords.map(auto) },
     };
   }
   const others = mx.filter((m) => !CF_MX_RE.test(m.host));
@@ -107,7 +116,7 @@ async function checkMx({ r, domain }: Ctx): Promise<Partial_> {
       status: "warn",
       summary: `Mail goes to Cloudflare, but ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} missing, so there's less of a fallback if one server is down.`,
       found,
-      fix: { steps: [DNS_PAGE, ADD], records: cfRecords.filter((c) => missing.includes(c.value)) },
+      fix: { steps: [DNS_PAGE, ADD], records: cfRecords.filter((c) => missing.includes(c.value)).map(auto) },
     };
   }
   return { status: "pass", summary: "Mail for this domain is delivered to Cloudflare Email Routing.", found, fix: null };
@@ -177,7 +186,7 @@ async function checkSpf({ r, domain }: Ctx): Promise<Partial_> {
       status: "fail",
       summary: "No SPF record. Receivers can't tell which servers may send as your domain, and Cloudflare Email Routing expects one.",
       found,
-      fix: { steps: [DNS_PAGE, ADD], records: [{ type: "TXT", name: domain, value: suggestSpf([]) }] },
+      fix: { steps: [DNS_PAGE, ADD], records: [auto({ type: "TXT", name: domain, value: suggestSpf([]) })] },
     };
   }
   if (spf.length > 1) {
@@ -187,7 +196,7 @@ async function checkSpf({ r, domain }: Ctx): Promise<Partial_> {
       found,
       fix: {
         steps: [DNS_PAGE, "Delete every TXT record that starts with v=spf1 except one, then edit that one to read:"],
-        records: [{ type: "TXT", name: domain, value: suggestSpf(spf), replaces: spf[0] }],
+        records: [auto({ type: "TXT", name: domain, value: suggestSpf(spf), replaces: spf[0], removes: spf.slice(1) })],
       },
     };
   }
@@ -214,7 +223,7 @@ async function checkSpf({ r, domain }: Ctx): Promise<Partial_> {
     found,
     fix: {
       steps: [DNS_PAGE, fixable ? "Edit the TXT record that starts with v=spf1 so it reads:" : "Edit the TXT record that starts with v=spf1 as described above."],
-      records: fixable ? [{ type: "TXT", name: domain, value: suggested, replaces: rec }] : [],
+      records: fixable ? [auto({ type: "TXT", name: domain, value: suggested, replaces: rec })] : [],
     },
   };
 }
@@ -344,7 +353,7 @@ async function checkDmarc(ctx: Ctx, dkimOk: boolean): Promise<Partial_> {
             ? "p=quarantine tells receivers to send mail that fails checks to spam. The reports go to dmarc-reports@ at your domain, so they arrive in slopmail."
             : "Start with p=none (monitor only) until DKIM passes above, then change it to p=quarantine. Reports go to dmarc-reports@ at your domain, so they arrive in slopmail.",
         ],
-        records: [{ type: "TXT", name, value: `v=DMARC1; p=${policy}; ${rua}` }],
+        records: [auto({ type: "TXT", name, value: `v=DMARC1; p=${policy}; ${rua}` })],
       },
     };
   }
@@ -361,7 +370,7 @@ async function checkDmarc(ctx: Ctx, dkimOk: boolean): Promise<Partial_> {
       status: "fail",
       summary: "The DMARC record has no valid policy (p=none, quarantine or reject), so receivers ignore it.",
       found,
-      fix: { steps: [DNS_PAGE, "Edit the record so it reads:"], records: [{ type: "TXT", name, value: withPolicy(d.record, dkimOk ? "quarantine" : "none"), replaces: d.record }] },
+      fix: { steps: [DNS_PAGE, "Edit the record so it reads:"], records: [auto({ type: "TXT", name, value: withPolicy(d.record, dkimOk ? "quarantine" : "none"), replaces: d.record })] },
     };
   }
   if (d.policy === "none") {
@@ -376,7 +385,7 @@ async function checkDmarc(ctx: Ctx, dkimOk: boolean): Promise<Partial_> {
           "Edit the TXT record so it reads:",
           "Once you're happy nothing legitimate is caught, you can go further with p=reject.",
         ],
-        records: [{ type: "TXT", name, value: withPolicy(d.record, "quarantine"), replaces: d.record }],
+        records: [auto({ type: "TXT", name, value: withPolicy(d.record, "quarantine"), replaces: d.record })],
       },
     };
   }
@@ -385,7 +394,7 @@ async function checkDmarc(ctx: Ctx, dkimOk: boolean): Promise<Partial_> {
       status: "warn",
       summary: `The policy only applies to ${d.pct}% of failing mail (pct=${d.pct}).`,
       found,
-      fix: { steps: [DNS_PAGE, "Edit the record to remove pct= so it applies to all mail:"], records: [{ type: "TXT", name, value: withPolicy(d.record, d.policy), replaces: d.record }] },
+      fix: { steps: [DNS_PAGE, "Edit the record to remove pct= so it applies to all mail:"], records: [auto({ type: "TXT", name, value: withPolicy(d.record, d.policy), replaces: d.record })] },
     };
   }
   return { status: "pass", summary: `DMARC is enforced (p=${d.policy}): mail that fakes your domain is ${d.policy === "reject" ? "rejected" : "sent to spam"}.`, found, fix: null };
@@ -405,8 +414,9 @@ async function checkReturnPath({ r, domain, sending }: Ctx): Promise<Partial_> {
   if (sesMx && spfOk) return { status: "pass", summary: `Bounces come back through ${name}, and SPF passes for mail Resend sends.`, found, fix: null };
   const region = /^feedback-smtp\.([a-z0-9-]+)\.amazonses/.exec(sesMx?.host ?? "")?.[1] ?? "us-east-1";
   const records: RecordFix[] = [];
-  if (!sesMx) records.push({ type: "MX", name, value: `feedback-smtp.${region}.amazonses.com`, priority: 10 });
-  if (!spfOk) records.push({ type: "TXT", name, value: "v=spf1 include:amazonses.com ~all" });
+  if (!sesMx) records.push({ type: "MX", name, value: `feedback-smtp.${region}.amazonses.com`, priority: 10, auto: true });
+  // A different SPF record there would make two; the button only adds one where there is none.
+  if (!spfOk) records.push({ type: "TXT", name, value: "v=spf1 include:amazonses.com ~all", auto: !txt.some(isSpf) });
   return {
     status: "fail",
     summary: `Resend's ${[!sesMx && "MX", !spfOk && "SPF"].filter(Boolean).join(" and ")} record${!sesMx && !spfOk ? "s are" : " is"} missing on ${name}, so SPF won't pass for mail you send and bounces are lost.`,
@@ -540,7 +550,7 @@ async function checkTlsRpt({ r, domain }: Ctx, mtaSts: boolean): Promise<Partial
   const name = `_smtp._tls.${domain}`;
   const recs = (await r.txt(name)).filter((t) => /^v=TLSRPTv1/i.test(t.trim()));
   const found = recs.map((t) => `TXT ${name} ${t}`);
-  const rec: RecordFix = { type: "TXT", name, value: `v=TLSRPTv1; rua=mailto:tls-reports@${domain}` };
+  const rec: RecordFix = { type: "TXT", name, value: `v=TLSRPTv1; rua=mailto:tls-reports@${domain}`, auto: true };
   const steps = [DNS_PAGE, ADD, "Reports go to tls-reports@ at your domain, so they arrive in slopmail."];
   if (!recs.length) {
     return {
@@ -626,7 +636,7 @@ const META: Record<DomainCheck["id"], { label: string; about: string }> = {
   bimi: { label: "BIMI", about: "Shows your logo next to your mail in supporting inboxes." },
 };
 
-async function guard(id: DomainCheck["id"], run: () => Promise<Partial_>): Promise<DomainCheck> {
+async function guardCheck(id: DomainCheck["id"], run: () => Promise<Partial_>, canFix: boolean): Promise<DomainCheck> {
   let result: Partial_;
   try {
     result = await run();
@@ -638,11 +648,21 @@ async function guard(id: DomainCheck["id"], run: () => Promise<Partial_>): Promi
       fix: null,
     };
   }
-  return { id, ...META[id], ...result };
+  const autoFix = canFix && result.status !== "pass" && Boolean(result.fix?.records.length) && result.fix!.records.every((r) => r.auto);
+  return { id, ...META[id], ...result, autoFix };
 }
 
-export async function domainReport(env: { DOMAIN: string; RESEND_API_KEY?: string }, deps: DomainDeps): Promise<DomainReport> {
+export interface DomainEnv {
+  DOMAIN: string;
+  RESEND_API_KEY?: string;
+  CF_DNS_TOKEN?: string;
+  CF_ZONE_ID?: string;
+}
+
+export async function domainReport(env: DomainEnv, deps: DomainDeps): Promise<DomainReport> {
   const domain = env.DOMAIN.toLowerCase().replace(/\.$/, "");
+  const canFix = Boolean(env.CF_DNS_TOKEN && env.CF_ZONE_ID);
+  const guard = (id: DomainCheck["id"], run: () => Promise<Partial_>) => guardCheck(id, run, canFix);
   const ctx: Ctx = { r: new Resolver(deps.fetch), domain, sending: Boolean(env.RESEND_API_KEY), fetch: deps.fetch };
   const [mx, spf, dkim, returnPath, dnssec, mtaSts] = await Promise.all([
     guard("mx", () => checkMx(ctx)),
@@ -661,5 +681,5 @@ export async function domainReport(env: { DOMAIN: string; RESEND_API_KEY?: strin
     guard("tls_rpt", () => checkTlsRpt(ctx, mtaSts.status !== "info")),
   ]);
   const bimi = await guard("bimi", () => checkBimi(ctx, dmarcInfo));
-  return { domain, sendingEnabled: ctx.sending, checkedAt: deps.now, checks: [mx, spf, dkim, dmarc, returnPath, dnssec, mtaSts, tlsRpt, bimi] };
+  return { domain, sendingEnabled: ctx.sending, canFix, checkedAt: deps.now, checks: [mx, spf, dkim, dmarc, returnPath, dnssec, mtaSts, tlsRpt, bimi] };
 }

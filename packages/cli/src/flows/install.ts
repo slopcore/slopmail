@@ -28,6 +28,7 @@ import {
 import { printEnrollLink } from "./enroll.js";
 import { CancelledError, SPAM_CHECKING_NOTE, sanitizeError, withSpinner } from "./shared.js";
 import { turnOnWebUpdates } from "./webUpdates.js";
+import { turnOnDnsFixes } from "./dnsFixes.js";
 
 export interface WranglerDeps {
   deployInstall: typeof deployInstall;
@@ -48,6 +49,8 @@ export interface Deps {
   fetchImpl?: typeof fetch;
   /** Set once this run has tried to turn on web updates without success, so it asks for a token only once. */
   webUpdatesDeclined?: boolean;
+  /** Domains this run has already asked about one-click DNS fixes, so it asks once per domain. */
+  dnsFixesAsked?: Set<string>;
 }
 
 export type InstallResult =
@@ -714,6 +717,7 @@ export async function installDomain(deps: Deps, rawDomain: string): Promise<Inst
       vars,
     };
     await turnOnWebUpdates(deps, currentInstall);
+    await turnOnDnsFixes(deps, currentInstall);
     const enrollUrl = await printEnrollLink(deps, currentInstall);
     progress.enrollLink = "done";
     deps.ui.note(SPAM_CHECKING_NOTE);

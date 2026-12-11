@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
-import { domainChecks } from "../api/endpoints";
-import type { CheckStatus, DomainCheck, DomainReport, RecordFix } from "../api/types";
+import { domainChecks, fixDomain } from "../api/endpoints";
+import type { CheckStatus, DomainCheck, DomainFixResult, DomainReport, RecordFix } from "../api/types";
+import { assertPasskey } from "../auth/passkey";
 
 const report = ref<DomainReport | null>(null);
 const error = ref("");
 const loading = ref(false);
 const copied = ref("");
+const fixing = ref(false);
+const fixError = ref("");
+const fixResult = ref<DomainFixResult | null>(null);
+/** Checks fixed since the last lookup: DNS can take a while to show the change, so don't offer them again yet. */
+const fixed = ref(new Set<string>());
 
 const dateTimeFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -31,14 +37,49 @@ const headline = computed(() => {
   return `${parts.join(" and ")}.`;
 });
 
+const needsWork = (c: DomainCheck) => c.status === "fail" || c.status === "warn";
+const canAutoFix = (c: DomainCheck) => c.autoFix && !fixed.value.has(c.id);
+// "Fix all" covers problems only; optional extras are set up one at a time.
+const fixAll = computed(() => report.value?.checks.filter((c) => needsWork(c) && canAutoFix(c)) ?? []);
+// The CLI hasn't given this install a DNS token, but some problem could be fixed with one.
+const offerSetup = computed(() => report.value && !report.value.canFix && report.value.checks.some((c) => needsWork(c) && c.fix?.records.some((r) => r.auto)));
+const labelOf = (id: string) => report.value?.checks.find((c) => c.id === id)?.label ?? id;
+
+async function fix(checks: DomainCheck[]) {
+  fixError.value = "";
+  fixResult.value = null;
+  fixing.value = true;
+  try {
+    // Asked straight from the click: the browser needs the user's gesture.
+    const confirmed = await assertPasskey();
+    if (!confirmed.ok) {
+      fixError.value = confirmed.reason === "cancelled" ? "Changing DNS needs a passkey to confirm it." : "Could not change DNS.";
+      return;
+    }
+    const r = await fixDomain(
+      checks.map((c) => c.id),
+      confirmed.proof,
+    );
+    fixResult.value = r;
+    for (const a of r.applied) if (!r.errors.some((e) => e.id === a.id)) fixed.value.add(a.id);
+  } catch {
+    fixError.value = "Could not change DNS.";
+  } finally {
+    fixing.value = false;
+  }
+}
+
 // Open the guidance straight away where something needs doing.
 const openByDefault = (c: DomainCheck) => c.status === "fail" || c.status === "warn";
 
 async function load() {
   loading.value = true;
   error.value = "";
+  fixResult.value = null;
+  fixError.value = "";
   try {
     report.value = await domainChecks();
+    fixed.value = new Set();
   } catch {
     error.value = "Could not check the domain.";
   } finally {
@@ -79,6 +120,27 @@ onMounted(() => void load());
     </p>
     <p v-if="error" role="alert" class="error">{{ error }}</p>
     <p v-if="report" class="headline" :class="{ bad: counts.fail, warn: !counts.fail && counts.warn }" role="status">{{ headline }}</p>
+    <div v-if="fixAll.length > 1" class="fix-all">
+      <button type="button" :disabled="fixing" @click="fix(fixAll)">{{ fixing ? "Fixing…" : `Fix all ${fixAll.length}` }}</button>
+      <p class="meta">Changes {{ fixAll.map((c) => c.label).join(", ") }} in Cloudflare as shown below, after a passkey check.</p>
+    </div>
+    <p v-if="offerSetup" class="meta setup">
+      To fix these with one click, run <code>npx slopmail@latest {{ report!.domain }}</code> on a computer with Node.js 20 or later and allow
+      DNS fixes. It gives this install a token that can only edit this domain's DNS.
+    </p>
+    <div v-if="fixError || fixResult" class="fix-result" role="status">
+      <p v-if="fixError" class="error">{{ fixError }}</p>
+      <template v-if="fixResult">
+        <template v-for="a in fixResult.applied" :key="a.id">
+          <p><strong>{{ labelOf(a.id) }}:</strong> {{ a.changes.length ? "done." : "nothing needed changing." }}</p>
+          <ul v-if="a.changes.length" class="changes">
+            <li v-for="(ch, i) in a.changes" :key="i"><code>{{ ch }}</code></li>
+          </ul>
+        </template>
+        <p v-for="e in fixResult.errors" :key="e.id" class="error"><strong>{{ labelOf(e.id) }}:</strong> {{ e.error }}</p>
+        <p v-if="fixResult.applied.length" class="meta">DNS can take up to 30 minutes to show the change here. Choose Check again later.</p>
+      </template>
+    </div>
 
     <ul v-if="report" class="checks">
       <li v-for="c in report.checks" :key="c.id" :data-check="c.id" :data-status="c.status">
@@ -118,6 +180,11 @@ onMounted(() => void load());
               </template>
             </dl>
           </div>
+          <div v-if="canAutoFix(c)" class="fix-one">
+            <button type="button" :disabled="fixing" @click="fix([c])">{{ c.status === "info" ? "Set it up" : "Fix it" }}</button>
+            <span class="meta">Makes this change in Cloudflare after a passkey check.</span>
+          </div>
+          <p v-else-if="fixed.has(c.id)" class="meta">Changed. Waiting for DNS to update.</p>
         </details>
 
         <details v-if="c.found.length" class="found">
@@ -179,5 +246,11 @@ dt { color: var(--text-muted); font-size: 0.85rem; padding-block-start: 0.15rem;
 dd { margin: 0; display: flex; align-items: flex-start; gap: 0.5rem; min-inline-size: 0; }
 dd code { flex: 1; min-inline-size: 0; padding-block-start: 0.15rem; }
 .copy { flex: none; }
+.fix-all { display: grid; gap: 0.25rem; justify-items: start; margin-block: 0.5rem 0.75rem; }
+.fix-all .meta, .setup { margin: 0; }
+.fix-one { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; margin-block-start: 0.625rem; }
+.fix-result { margin-block: 0.75rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); background: var(--surface); }
+.fix-result p { margin-block: 0.25rem; overflow-wrap: anywhere; }
+.changes { margin: 0 0 0.25rem; padding-inline-start: 1.25rem; }
 .found ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.25rem; }
 </style>

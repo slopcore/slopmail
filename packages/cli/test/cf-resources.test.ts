@@ -277,6 +277,7 @@ describe("workers helpers", () => {
         hasResendKey: true,
         hasAi: true,
         webUpdates: false,
+        dnsFixes: false,
         vars: {
           DOMAIN: "example.com",
           HOSTNAME: "mail.example.com",
@@ -320,6 +321,7 @@ describe("workers helpers", () => {
       hasResendKey: false,
       hasAi: false,
       webUpdates: false,
+      dnsFixes: false,
       vars: {
         HOSTNAME: "mail.partial.test",
       },

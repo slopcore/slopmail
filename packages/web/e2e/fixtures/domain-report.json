@@ -1,6 +1,7 @@
 {
   "domain": "example.test",
   "sendingEnabled": true,
+  "canFix": true,
   "checkedAt": 1797019200000,
   "checks": [
     {
@@ -14,7 +15,8 @@
         "MX 20 route2.mx.cloudflare.net",
         "MX 30 route3.mx.cloudflare.net"
       ],
-      "fix": null
+      "fix": null,
+      "autoFix": false
     },
     {
       "id": "spf",
@@ -35,10 +37,12 @@
             "type": "TXT",
             "name": "example.test",
             "value": "v=spf1 include:_spf.mx.cloudflare.net include:mailgun.org ~all",
-            "replaces": "v=spf1 include:_spf.mx.cloudflare.net include:mailgun.org ?all"
+            "replaces": "v=spf1 include:_spf.mx.cloudflare.net include:mailgun.org ?all",
+            "auto": true
           }
         ]
-      }
+      },
+      "autoFix": true
     },
     {
       "id": "dkim",
@@ -53,7 +57,8 @@
           "Or copy the records from the Resend dashboard (Domains › your domain) into Cloudflare's DNS › Records page."
         ],
         "records": []
-      }
+      },
+      "autoFix": false
     },
     {
       "id": "dmarc",
@@ -76,10 +81,12 @@
             "type": "TXT",
             "name": "_dmarc.example.test",
             "value": "v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@example.test",
-            "replaces": "v=DMARC1; p=none; rua=mailto:dmarc-reports@example.test"
+            "replaces": "v=DMARC1; p=none; rua=mailto:dmarc-reports@example.test",
+            "auto": true
           }
         ]
-      }
+      },
+      "autoFix": true
     },
     {
       "id": "return_path",
@@ -100,10 +107,12 @@
             "type": "MX",
             "name": "send.example.test",
             "value": "feedback-smtp.us-east-1.amazonses.com",
-            "priority": 10
+            "priority": 10,
+            "auto": true
           }
         ]
-      }
+      },
+      "autoFix": true
     },
     {
       "id": "dnssec",
@@ -118,7 +127,8 @@
           "If your domain is registered with Cloudflare, that's all. Otherwise Cloudflare shows a DS record: add it at your registrar."
         ],
         "records": []
-      }
+      },
+      "autoFix": false
     },
     {
       "id": "mta_sts",
@@ -144,7 +154,8 @@
             "value": "v=STSv1; id=2026121101"
           }
         ]
-      }
+      },
+      "autoFix": false
     },
     {
       "id": "tls_rpt",
@@ -163,10 +174,12 @@
           {
             "type": "TXT",
             "name": "_smtp._tls.example.test",
-            "value": "v=TLSRPTv1; rua=mailto:tls-reports@example.test"
+            "value": "v=TLSRPTv1; rua=mailto:tls-reports@example.test",
+            "auto": true
           }
         ]
-      }
+      },
+      "autoFix": true
     },
     {
       "id": "bimi",
@@ -189,7 +202,8 @@
             "value": "v=BIMI1; l=https://example.test/logo.svg"
           }
         ]
-      }
+      },
+      "autoFix": false
     }
   ]
 }

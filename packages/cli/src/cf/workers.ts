@@ -12,6 +12,8 @@ export interface Install {
   hasAi: boolean;
   /** The Worker holds a Cloudflare token so the web app can install updates (see flows/webUpdates.ts). */
   webUpdates?: boolean;
+  /** The Worker holds a token that can only edit this zone's DNS, for Settings › Domain's Fix buttons (flows/dnsFixes.ts). */
+  dnsFixes?: boolean;
   vars: Record<string, string>;
 }
 
@@ -42,6 +44,9 @@ interface WorkerDomainRecord {
 /** Worker secrets read by packages/worker/src/update/ota.ts. */
 export const UPDATE_TOKEN_SECRET = "CF_UPDATE_TOKEN";
 export const UPDATE_ACCOUNT_SECRET = "CF_ACCOUNT_ID";
+/** Worker secrets read by packages/worker/src/domain/fix.ts. */
+export const DNS_TOKEN_SECRET = "CF_DNS_TOKEN";
+export const DNS_ZONE_SECRET = "CF_ZONE_ID";
 
 const INSTALL_SCRIPT_RE = /^slopmail-(?!scheduler$)/;
 
@@ -56,6 +61,7 @@ function parseInstallFromSettings(
   let hasResendKey = false;
   let hasAi = false;
   let webUpdates = false;
+  let dnsFixes = false;
 
   for (const binding of settings.bindings ?? []) {
     switch (binding.type) {
@@ -79,6 +85,9 @@ function parseInstallFromSettings(
         if (binding.name === UPDATE_TOKEN_SECRET) {
           webUpdates = true;
         }
+        if (binding.name === DNS_TOKEN_SECRET) {
+          dnsFixes = true;
+        }
         break;
       case "ai":
         hasAi = true;
@@ -98,6 +107,7 @@ function parseInstallFromSettings(
     hasResendKey,
     hasAi,
     webUpdates,
+    dnsFixes,
     vars,
   };
 }

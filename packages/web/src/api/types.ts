@@ -288,6 +288,8 @@ export interface RecordFix {
   value: string;
   priority?: number;
   replaces?: string;
+  removes?: string[];
+  auto?: boolean;
 }
 
 export type FixStep = string | { code: string };
@@ -300,11 +302,19 @@ export interface DomainCheck {
   summary: string;
   found: string[];
   fix: { steps: FixStep[]; records: RecordFix[] } | null;
+  autoFix: boolean;
 }
 
 export interface DomainReport {
   domain: string;
   sendingEnabled: boolean;
+  canFix: boolean;
   checkedAt: number;
   checks: DomainCheck[];
+}
+
+/** POST /api/domain/fix */
+export interface DomainFixResult {
+  applied: { id: string; changes: string[] }[];
+  errors: { id: string; error: string }[];
 }

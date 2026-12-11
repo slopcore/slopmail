@@ -93,7 +93,7 @@ describe("domain checks", () => {
     expect(by(r, "dkim").status).toBe("fail");
     expect(by(r, "dkim").fix!.steps.join(" ")).toContain(`npx slopmail@latest ${D}`);
     expect(by(r, "return_path").status).toBe("fail");
-    expect(by(r, "return_path").fix!.records).toEqual([{ type: "MX", name: `send.${D}`, value: "feedback-smtp.us-east-1.amazonses.com", priority: 10 }]);
+    expect(by(r, "return_path").fix!.records).toEqual([{ type: "MX", name: `send.${D}`, value: "feedback-smtp.us-east-1.amazonses.com", priority: 10, auto: true }]);
   });
 
   it("flags a damaged DKIM key", async () => {

@@ -12,6 +12,9 @@ export interface Env {
   /** Updates from the web app (set by the CLI when turned on): account id and a Workers Scripts · Edit token. */
   CF_ACCOUNT_ID?: string;
   CF_UPDATE_TOKEN?: string;
+  /** One-click DNS fixes (set by the CLI when allowed): a token that can only edit DNS in this zone, and the zone id. */
+  CF_DNS_TOKEN?: string;
+  CF_ZONE_ID?: string;
   /** npm registry override for development; defaults to https://registry.npmjs.org. */
   UPDATE_REGISTRY?: string;
   /** Workers AI, for the Clef spam check. Absent in tests and local dev: spam checking is then off. */
