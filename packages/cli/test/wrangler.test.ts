@@ -1,18 +1,15 @@
-import { existsSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   WranglerError,
   applyMigrations,
-  cleanupWranglerTempDirs,
   deployInstall,
   deployScheduler,
   installConfig,
-  resolveWranglerBin,
   schedulerConfig,
-  type Spawn,
-  type WranglerRun,
+  type WranglerCtx,
 } from "../src/wrangler.js";
 
 describe("installConfig", () => {
@@ -110,225 +107,267 @@ describe("schedulerConfig", () => {
   });
 });
 
-describe("deployInstall", () => {
-  it("passes --config and --secrets-file, writes 0600 files, and puts token only in env", async () => {
-    const token = "cf_secret_token_abc123";
-    const accountId = "acct_999";
-    const cfg = { name: "slopmail-example-com", workers_dev: false };
-    const secrets = {
-      SESSION_SECRET: "sess_super_secret",
-      VAPID_PRIVATE_KEY: "vapid_priv_secret",
+interface Call {
+  method: string;
+  url: URL;
+  auth: string | null;
+  headers: Headers;
+  body: unknown;
+}
+
+/** A fake Cloudflare API: `routes` maps "METHOD /path" (path after /client/v4) to a result or a Response. */
+function fakeApi(routes: Record<string, unknown | ((c: Call) => unknown)>) {
+  const calls: Call[] = [];
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init?.headers);
+    const call: Call = {
+      method: init?.method ?? "GET",
+      url,
+      auth: headers.get("Authorization"),
+      headers,
+      body: init?.body,
     };
-
-    let capturedRun: WranglerRun | undefined;
-    let configContents = "";
-    let secretsContents = "";
-    let configMode = 0;
-    let secretsMode = 0;
-
-    const fakeSpawn: Spawn = async (run) => {
-      capturedRun = run;
-      const configIdx = run.args.indexOf("--config");
-      const secretsIdx = run.args.indexOf("--secrets-file");
-      const configPath = run.args[configIdx + 1];
-      const secretsPath = run.args[secretsIdx + 1];
-
-      configContents = await readFile(configPath, "utf8");
-      secretsContents = await readFile(secretsPath, "utf8");
-      configMode = (await stat(configPath)).mode & 0o777;
-      secretsMode = (await stat(secretsPath)).mode & 0o777;
-
-      return { code: 0, stdout: "ok", stderr: "" };
-    };
-
-    await deployInstall({ token, accountId, spawn: fakeSpawn }, cfg, secrets);
-
-    expect(capturedRun).toBeDefined();
-    expect(capturedRun!.args[0]).toBe("deploy");
-    expect(capturedRun!.args).toContain("--config");
-    expect(capturedRun!.args).toContain("--secrets-file");
-    expect(capturedRun!.args.join(" ")).not.toContain(token);
-    expect(capturedRun!.args.join(" ")).not.toContain(secrets.SESSION_SECRET);
-    expect(capturedRun!.args.join(" ")).not.toContain(secrets.VAPID_PRIVATE_KEY);
-
-    expect(capturedRun!.env.CLOUDFLARE_API_TOKEN).toBe(token);
-    expect(capturedRun!.env.CLOUDFLARE_ACCOUNT_ID).toBe(accountId);
-    expect(capturedRun!.env.WRANGLER_SEND_METRICS).toBe("false");
-
-    expect(JSON.parse(configContents)).toEqual(cfg);
-    expect(JSON.parse(secretsContents)).toEqual(secrets);
-    expect(configMode).toBe(0o600);
-    expect(secretsMode).toBe(0o600);
-  });
-
-  it("omits --secrets-file when no secrets are provided", async () => {
-    let capturedArgs: string[] = [];
-    const fakeSpawn: Spawn = async (run) => {
-      capturedArgs = run.args;
-      return { code: 0, stdout: "", stderr: "" };
-    };
-
-    await deployInstall(
-      { token: "tok", accountId: "acct", spawn: fakeSpawn },
-      { name: "slopmail-example-com" },
-    );
-
-    expect(capturedArgs[0]).toBe("deploy");
-    expect(capturedArgs).toContain("--config");
-    expect(capturedArgs).not.toContain("--secrets-file");
-  });
-
-  it("removes the temp directory after both success and failure", async () => {
-    let successDir = "";
-    const okSpawn: Spawn = async (run) => {
-      successDir = path.dirname(run.args[run.args.indexOf("--config") + 1]);
-      expect(existsSync(successDir)).toBe(true);
-      return { code: 0, stdout: "", stderr: "" };
-    };
-
-    await deployInstall(
-      { token: "tok", accountId: "acct", spawn: okSpawn },
-      { name: "slopmail-ok" },
-      { SECRET: "val" },
-    );
-    expect(successDir).not.toBe("");
-    expect(existsSync(successDir)).toBe(false);
-
-    let failDir = "";
-    const failSpawn: Spawn = async (run) => {
-      failDir = path.dirname(run.args[run.args.indexOf("--config") + 1]);
-      expect(existsSync(failDir)).toBe(true);
-      return { code: 1, stdout: "", stderr: "deploy failed" };
-    };
-
-    await expect(
-      deployInstall(
-        { token: "tok", accountId: "acct", spawn: failSpawn },
-        { name: "slopmail-fail" },
-        { SECRET: "val" },
-      ),
-    ).rejects.toThrow(WranglerError);
-
-    expect(failDir).not.toBe("");
-    expect(existsSync(failDir)).toBe(false);
-  });
-
-  it("cleanupWranglerTempDirs synchronously removes active temp dirs including secrets.json", async () => {
-    let activeDir = "";
-    let secretsPath = "";
-    const interruptSpawn: Spawn = async (run) => {
-      const configPath = run.args[run.args.indexOf("--config") + 1];
-      secretsPath = run.args[run.args.indexOf("--secrets-file") + 1];
-      activeDir = path.dirname(configPath);
-      expect(existsSync(activeDir)).toBe(true);
-      expect(existsSync(secretsPath)).toBe(true);
-
-      // Simulate SIGINT handler calling cleanupWranglerTempDirs() synchronously before exit
-      cleanupWranglerTempDirs();
-
-      expect(existsSync(secretsPath)).toBe(false);
-      expect(existsSync(activeDir)).toBe(false);
-      return { code: 0, stdout: "", stderr: "" };
-    };
-
-    await deployInstall(
-      { token: "tok", accountId: "acct", spawn: interruptSpawn },
-      { name: "slopmail-sigint" },
-      { SESSION_SECRET: "super-secret" },
-    );
-
-    expect(activeDir).not.toBe("");
-    expect(existsSync(activeDir)).toBe(false);
-  });
-
-  it("redacts token and secret values from WranglerError and keeps only last 40 lines of stderr", async () => {
-    const token = "cf_token_super_sensitive_123";
-    const secretVal = "my_very_secret_session_value";
-    const lines = Array.from({ length: 55 }, (_, i) =>
-      i === 50
-        ? `line ${i + 1}: auth failed for ${token} with secret ${secretVal}`
-        : `line ${i + 1}: output`,
-    );
-
-    const failSpawn: Spawn = async () => ({
-      code: 1,
-      stdout: "",
-      stderr: lines.join("\n") + "\n",
-    });
-
-    let thrown: unknown;
-    try {
-      await deployInstall(
-        { token, accountId: "acct", spawn: failSpawn },
-        { name: "slopmail-example-com" },
-        { SESSION_SECRET: secretVal },
-      );
-    } catch (err) {
-      thrown = err;
+    calls.push(call);
+    const key = `${call.method} ${url.pathname.replace("/client/v4", "")}`;
+    if (!(key in routes)) {
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 10007, message: "not found" }] }), {
+        status: 404,
+      });
     }
+    let r = routes[key];
+    if (typeof r === "function") r = (r as (c: Call) => unknown)(call);
+    if (r instanceof Response) return r;
+    return new Response(JSON.stringify({ success: true, errors: [], result: r ?? null }), { status: 200 });
+  }) as typeof fetch;
+  return { calls, fetchImpl };
+}
 
-    expect(thrown).toBeInstanceOf(WranglerError);
-    const message = (thrown as WranglerError).message;
-    expect(message).not.toContain(token);
-    expect(message).not.toContain(secretVal);
-    expect(message).toContain("***");
-    // Line 15 should be dropped (55 - 40 = 15), line 16 kept, line 55 kept
-    expect(message).not.toContain("line 15:");
-    expect(message).toContain("line 16:");
-    expect(message).toContain("line 55:");
+function payload(): string {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "slopmail-deploy-test-"));
+  mkdirSync(path.join(dir, "worker"));
+  mkdirSync(path.join(dir, "web/assets"), { recursive: true });
+  mkdirSync(path.join(dir, "scheduler"));
+  mkdirSync(path.join(dir, "migrations"));
+  writeFileSync(path.join(dir, "worker/index.js"), "export default {};");
+  writeFileSync(path.join(dir, "worker/README.md"), "not a module");
+  writeFileSync(path.join(dir, "scheduler/index.js"), "export default { scheduled() {} };");
+  writeFileSync(path.join(dir, "web/index.html"), "<!doctype html>");
+  writeFileSync(path.join(dir, "web/assets/app.js"), "console.log(1)");
+  writeFileSync(path.join(dir, "migrations/0001_init.sql"), "CREATE TABLE a(x);");
+  writeFileSync(path.join(dir, "migrations/0002_more.sql"), "CREATE TABLE b(y);\r\n");
+  writeFileSync(
+    path.join(dir, "ota.json"),
+    JSON.stringify({
+      assets: {
+        config: { not_found_handling: "single-page-application", run_worker_first: ["/api/*"], _headers: "/*\n  X: y" },
+        files: {
+          "/index.html": { hash: "h-index", size: 15, contentType: "text/html; charset=utf-8" },
+          "/assets/app.js": { hash: "h-app", size: 14, contentType: "application/javascript" },
+        },
+      },
+    }),
+  );
+  return dir;
+}
+
+const TOKEN = "cf-token-SECRET";
+const SCRIPT = "/accounts/acc-1/workers/scripts/slopmail-example-com";
+
+function cfgFor(dir: string) {
+  return installConfig({
+    domain: "example.com",
+    hostname: "mail.example.com",
+    d1Id: "d1-uuid",
+    r2Bucket: "slopmail-example-com",
+    vars: { DOMAIN: "example.com", SLOPMAIL_VERSION: "1.0.0" },
+    payloadDir: dir,
+  });
+}
+
+async function metadataOf(call: Call): Promise<Record<string, unknown>> {
+  const form = call.body as FormData;
+  return JSON.parse(String(form.get("metadata"))) as Record<string, unknown>;
+}
+
+describe("deployInstall", () => {
+  it("uploads missing assets, then the script with bindings, secrets and the first DO migration", async () => {
+    const dir = payload();
+    const api = fakeApi({
+      [`POST ${SCRIPT}/assets-upload-session`]: { jwt: "session-jwt", buckets: [["h-app"]] },
+      "POST /accounts/acc-1/workers/assets/upload": { jwt: "done-jwt" },
+      [`PUT ${SCRIPT}`]: {},
+      [`POST ${SCRIPT}/subdomain`]: { enabled: false, previews_enabled: false },
+    });
+    const ctx: WranglerCtx = { token: TOKEN, accountId: "acc-1", fetchImpl: api.fetchImpl };
+
+    await deployInstall(ctx, cfgFor(dir), { SESSION_SECRET: "s3cret" });
+
+    const session = api.calls.find((c) => c.url.pathname.endsWith("/assets-upload-session"))!;
+    expect(JSON.parse(String(session.body))).toEqual({
+      manifest: { "/index.html": { hash: "h-index", size: 15 }, "/assets/app.js": { hash: "h-app", size: 14 } },
+    });
+    const upload = api.calls.find((c) => c.url.pathname.endsWith("/workers/assets/upload"))!;
+    expect(upload.auth).toBe("Bearer session-jwt");
+    expect(upload.url.searchParams.get("base64")).toBe("true");
+    const part = (upload.body as FormData).get("h-app") as File;
+    expect(Buffer.from(await part.text(), "base64").toString()).toBe("console.log(1)");
+    expect(part.type).toBe("application/javascript");
+
+    const put = api.calls.find((c) => c.method === "PUT" && c.url.pathname === `/client/v4${SCRIPT}`)!;
+    expect(put.auth).toBe(`Bearer ${TOKEN}`);
+    const meta = await metadataOf(put);
+    expect(meta).toEqual({
+      main_module: "index.js",
+      bindings: [
+        { name: "DOMAIN", type: "plain_text", text: "example.com" },
+        { name: "SLOPMAIL_VERSION", type: "plain_text", text: "1.0.0" },
+        { name: "SESSION_SECRET", type: "secret_text", text: "s3cret" },
+        { name: "MAILBOX_HUB", type: "durable_object_namespace", class_name: "MailboxHub" },
+        { name: "MAIL", type: "r2_bucket", bucket_name: "slopmail-example-com" },
+        { name: "DB", type: "d1", database_id: "d1-uuid" },
+        { name: "AI", type: "ai" },
+        { name: "ASSETS", type: "assets" },
+      ],
+      compatibility_date: "2026-12-01",
+      compatibility_flags: ["nodejs_compat"],
+      migrations: { new_tag: "v1", steps: [{ new_sqlite_classes: ["MailboxHub"] }] },
+      keep_bindings: ["secret_text", "secret_key"],
+      assets: {
+        jwt: "done-jwt",
+        config: { not_found_handling: "single-page-application", run_worker_first: ["/api/*"], _headers: "/*\n  X: y" },
+      },
+      observability: { enabled: true },
+    });
+    const form = put.body as FormData;
+    expect([...form.keys()]).toEqual(["metadata", "index.js"]);
+    expect((form.get("index.js") as File).type).toBe("application/javascript+module");
+
+    const sub = api.calls.find((c) => c.url.pathname.endsWith("/subdomain"))!;
+    expect(JSON.parse(String(sub.body))).toEqual({ enabled: false, previews_enabled: false });
+    expect(sub.headers.get("Cloudflare-Workers-Script-Api-Date")).toBe("2025-08-01");
+    expect(api.calls.some((c) => c.url.pathname.endsWith("/schedules"))).toBe(false);
+  });
+
+  it("skips the upload when Cloudflare has every asset, and sends no DO migration once v1 is applied", async () => {
+    const dir = payload();
+    const api = fakeApi({
+      [`POST ${SCRIPT}/assets-upload-session`]: { jwt: "session-jwt", buckets: [] },
+      "GET /accounts/acc-1/workers/services/slopmail-example-com": {
+        default_environment: { script: { migration_tag: "v1" } },
+      },
+      [`PUT ${SCRIPT}`]: {},
+      [`POST ${SCRIPT}/subdomain`]: {},
+    });
+    await deployInstall({ token: TOKEN, accountId: "acc-1", fetchImpl: api.fetchImpl }, cfgFor(dir));
+
+    expect(api.calls.some((c) => c.url.pathname.includes("/workers/assets/upload"))).toBe(false);
+    const meta = await metadataOf(api.calls.find((c) => c.method === "PUT")!);
+    expect(meta.migrations).toBeUndefined();
+    expect((meta.assets as { jwt: string }).jwt).toBe("session-jwt");
+    expect((meta.bindings as { type: string }[]).some((b) => b.type === "secret_text")).toBe(false);
+  });
+
+  it("uploads one asset per request when the session asks for it", async () => {
+    const dir = payload();
+    const claims = Buffer.from(JSON.stringify({ wrangler_single_asset_uploads: true })).toString("base64url");
+    const jwt = `x.${claims}.y`;
+    const api = fakeApi({
+      [`POST ${SCRIPT}/assets-upload-session`]: { jwt, buckets: [["h-index", "h-app"]] },
+      "POST /accounts/acc-1/workers/assets/upload/h-index": null,
+      "POST /accounts/acc-1/workers/assets/upload/h-app": { jwt: "done-jwt" },
+      [`PUT ${SCRIPT}`]: {},
+      [`POST ${SCRIPT}/subdomain`]: {},
+    });
+    await deployInstall({ token: TOKEN, accountId: "acc-1", fetchImpl: api.fetchImpl }, cfgFor(dir));
+
+    const uploads = api.calls.filter((c) => c.url.pathname.includes("/workers/assets/upload/"));
+    expect(uploads.map((c) => c.url.pathname.split("/").pop())).toEqual(["h-index", "h-app"]);
+    expect(await (uploads[0]!.body as Blob).text()).toBe("<!doctype html>");
+    const meta = await metadataOf(api.calls.find((c) => c.method === "PUT")!);
+    expect((meta.assets as { jwt: string }).jwt).toBe("done-jwt");
+  });
+
+  it("throws a WranglerError without the token or secret values", async () => {
+    const dir = payload();
+    const api = fakeApi({
+      [`POST ${SCRIPT}/assets-upload-session`]: { jwt: "j", buckets: [] },
+      [`PUT ${SCRIPT}`]: () =>
+        new Response(
+          JSON.stringify({ success: false, errors: [{ code: 10021, message: `bad s3cret ${TOKEN}` }] }),
+          { status: 400 },
+        ),
+    });
+    const err = await deployInstall(
+      { token: TOKEN, accountId: "acc-1", fetchImpl: api.fetchImpl },
+      cfgFor(dir),
+      { RESEND_API_KEY: "s3cret" },
+    ).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(WranglerError);
+    const msg = (err as Error).message;
+    expect(msg).toContain("Deploying slopmail-example-com failed");
+    expect(msg).not.toContain("s3cret");
+    expect(msg).not.toContain(TOKEN);
   });
 });
 
-describe("applyMigrations and deployScheduler", () => {
-  it("applyMigrations invokes d1 migrations apply DB --remote --config <tmp>", async () => {
-    let capturedRun: WranglerRun | undefined;
-    const fakeSpawn: Spawn = async (run) => {
-      capturedRun = run;
-      return { code: 0, stdout: "", stderr: "" };
-    };
-
-    await applyMigrations(
-      { token: "tok", accountId: "acct", spawn: fakeSpawn },
-      { name: "slopmail-example-com" },
-    );
-
-    expect(capturedRun).toBeDefined();
-    expect(capturedRun!.args.slice(0, 5)).toEqual([
-      "d1",
-      "migrations",
-      "apply",
-      "DB",
-      "--remote",
-    ]);
-    expect(capturedRun!.args[5]).toBe("--config");
-    expect(capturedRun!.args[6]).toMatch(/wrangler\.json$/);
-    expect(existsSync(path.dirname(capturedRun!.args[6]))).toBe(false);
-  });
-
-  it("deployScheduler invokes deploy --config <tmp>", async () => {
-    let capturedRun: WranglerRun | undefined;
-    const fakeSpawn: Spawn = async (run) => {
-      capturedRun = run;
-      return { code: 0, stdout: "", stderr: "" };
-    };
+describe("deployScheduler", () => {
+  it("deploys the scheduler with service bindings and sets its cron", async () => {
+    const dir = payload();
+    const S = "/accounts/acc-1/workers/scripts/slopmail-scheduler";
+    const api = fakeApi({ [`PUT ${S}`]: {}, [`PUT ${S}/schedules`]: [], [`POST ${S}/subdomain`]: {} });
 
     await deployScheduler(
-      { token: "tok", accountId: "acct", spawn: fakeSpawn },
-      { name: "slopmail-scheduler" },
+      { token: TOKEN, accountId: "acc-1", fetchImpl: api.fetchImpl },
+      schedulerConfig([{ domain: "example.com" }], dir),
     );
 
-    expect(capturedRun).toBeDefined();
-    expect(capturedRun!.args[0]).toBe("deploy");
-    expect(capturedRun!.args[1]).toBe("--config");
-    expect(capturedRun!.args[2]).toMatch(/wrangler\.json$/);
-    expect(existsSync(path.dirname(capturedRun!.args[2]))).toBe(false);
+    const meta = await metadataOf(api.calls.find((c) => c.method === "PUT" && c.url.pathname.endsWith("slopmail-scheduler"))!);
+    expect(meta).toEqual({
+      main_module: "index.js",
+      bindings: [
+        { name: "I_EXAMPLE_COM", type: "service", service: "slopmail-example-com", entrypoint: "SlopmailEntrypoint" },
+      ],
+      compatibility_date: "2026-12-01",
+      keep_bindings: ["secret_text", "secret_key"],
+    });
+    const sched = api.calls.find((c) => c.url.pathname.endsWith("/schedules"))!;
+    expect(JSON.parse(String(sched.body))).toEqual([{ cron: "* * * * *" }]);
+    expect(api.calls.some((c) => c.url.pathname.includes("assets"))).toBe(false);
   });
 });
 
-describe("resolveWranglerBin", () => {
-  it("resolves the pinned wrangler bin from the CLI module graph", () => {
-    const binPath = resolveWranglerBin();
-    expect(existsSync(binPath)).toBe(true);
-    expect(binPath).toMatch(/wrangler\.js$/);
+describe("applyMigrations", () => {
+  it("creates the bookkeeping table and applies only the pending files, each with its row", async () => {
+    const dir = payload();
+    const Q = "/accounts/acc-1/d1/database/d1-uuid/query";
+    const sqls: string[] = [];
+    const api = fakeApi({
+      [`POST ${Q}`]: (c: Call) => {
+        const sql = (JSON.parse(String(c.body)) as { sql: string }).sql;
+        sqls.push(sql);
+        if (sql.startsWith("SELECT")) return [{ success: true, results: [{ name: "0001_init.sql" }] }];
+        return [{ success: true, results: [] }];
+      },
+    });
+
+    await applyMigrations({ token: TOKEN, accountId: "acc-1", fetchImpl: api.fetchImpl }, cfgFor(dir));
+
+    expect(sqls).toHaveLength(3);
+    expect(sqls[0]).toMatch(/^CREATE TABLE IF NOT EXISTS d1_migrations\(/);
+    expect(sqls[1]).toBe("SELECT * FROM d1_migrations ORDER BY id");
+    expect(sqls[2]).toBe("CREATE TABLE b(y);\n\nINSERT INTO d1_migrations (name)\nvalues ('0002_more.sql');");
+  });
+
+  it("fails when D1 reports a failed statement", async () => {
+    const dir = payload();
+    const api = fakeApi({
+      "POST /accounts/acc-1/d1/database/d1-uuid/query": (c: Call) =>
+        String(c.body).includes("SELECT") ? [{ success: true, results: [] }] : [{ success: false }],
+    });
+    await expect(
+      applyMigrations({ token: TOKEN, accountId: "acc-1", fetchImpl: api.fetchImpl }, cfgFor(dir)),
+    ).rejects.toBeInstanceOf(WranglerError);
   });
 });

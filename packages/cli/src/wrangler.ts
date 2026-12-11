@@ -1,36 +1,16 @@
-import { spawn as nodeSpawn } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import os from "node:os";
+// Deploys installs and the scheduler, and applies D1 migrations, by calling the Cloudflare API directly.
+// These used to shell out to `wrangler deploy` and `wrangler d1 migrations apply`; the requests below
+// are the ones wrangler 4.171 sends for the configs built here (the same ones the Worker's over-the-air
+// updater in packages/worker/src/update already sends). Doing it here means `npx slopmail` installs no
+// dependencies at all. The configs keep wrangler.json's shape so they stay easy to read and compare.
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { CfError, createClient, type CfClient } from "./cf/client.js";
 import settings from "./deploy-settings.json" with { type: "json" };
 import { resourceNames } from "./names.js";
 
 /** Shared with the OTA manifest (scripts/build.mjs) so a self-update deploys the same settings. */
 const COMPATIBILITY_DATE = settings.compatibility_date;
-const STDERR_TAIL_LINES = 40;
-
-const activeTempDirs = new Set<string>();
-let exitHookRegistered = false;
-
-export function cleanupWranglerTempDirs(): void {
-  for (const dir of activeTempDirs) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      // best effort cleanup on exit/SIGINT
-    }
-    activeTempDirs.delete(dir);
-  }
-}
-
-function ensureExitHook(): void {
-  if (!exitHookRegistered) {
-    exitHookRegistered = true;
-    process.on("exit", cleanupWranglerTempDirs);
-  }
-}
 
 export interface InstallConfigInput {
   domain: string;
@@ -41,7 +21,7 @@ export interface InstallConfigInput {
   payloadDir: string;
 }
 
-export function installConfig(i: InstallConfigInput): object {
+export function installConfig(i: InstallConfigInput): WorkerConfig {
   const { worker, d1 } = resourceNames(i.domain);
   return {
     name: worker,
@@ -90,7 +70,7 @@ export function installConfig(i: InstallConfigInput): object {
 export function schedulerConfig(
   installs: { domain: string }[],
   payloadDir: string,
-): object {
+): WorkerConfig {
   return {
     name: "slopmail-scheduler",
     main: path.join(payloadDir, "scheduler", "index.js"),
@@ -109,22 +89,38 @@ export function schedulerConfig(
   };
 }
 
-export interface WranglerRun {
-  args: string[];
-  env: Record<string, string>;
-  cwd: string;
+/** The subset of wrangler.json that installConfig and schedulerConfig produce. */
+export interface WorkerConfig {
+  name: string;
+  main: string;
+  no_bundle: true;
+  compatibility_date: string;
+  compatibility_flags?: string[];
+  d1_databases?: { binding: string; database_name: string; database_id: string; migrations_dir: string }[];
+  r2_buckets?: { binding: string; bucket_name: string }[];
+  ai?: { binding: string };
+  durable_objects?: { bindings: { name: string; class_name: string }[] };
+  migrations?: { tag: string; new_sqlite_classes?: string[] }[];
+  assets?: {
+    directory: string;
+    binding: string;
+    not_found_handling: string;
+    run_worker_first: string[];
+  };
+  vars?: Record<string, string>;
+  triggers?: { crons: string[] };
+  services?: { binding: string; service: string; entrypoint: string }[];
+  workers_dev: boolean;
+  observability?: { enabled: boolean };
 }
-
-export type Spawn = (
-  r: WranglerRun,
-) => Promise<{ code: number; stdout: string; stderr: string }>;
 
 export interface WranglerCtx {
   token: string;
   accountId: string;
-  spawn?: Spawn;
+  fetchImpl?: typeof fetch;
 }
 
+/** A deploy or migration step failed. The message never contains the token or a secret value. */
 export class WranglerError extends Error {
   readonly code: number;
 
@@ -135,62 +131,7 @@ export class WranglerError extends Error {
   }
 }
 
-export function resolveWranglerBin(): string {
-  const require = createRequire(import.meta.url);
-  const pkgPath = require.resolve("wrangler/package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
-    bin?: string | Record<string, string>;
-  };
-  const binRel =
-    typeof pkg.bin === "string"
-      ? pkg.bin
-      : (pkg.bin?.wrangler ?? "./bin/wrangler.js");
-  return path.resolve(path.dirname(pkgPath), binRel);
-}
-
-async function defaultSpawn(
-  run: WranglerRun,
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  const wranglerBin = resolveWranglerBin();
-  return await new Promise((resolve, reject) => {
-    const child = nodeSpawn(process.execPath, [wranglerBin, ...run.args], {
-      cwd: run.cwd,
-      env: run.env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk: string) => {
-      stderr += chunk;
-    });
-    child.on("error", reject);
-    child.on("close", (code, signal) => {
-      resolve({
-        code: code ?? (signal ? 1 : 0),
-        stdout,
-        stderr,
-      });
-    });
-  });
-}
-
-function buildEnv(token: string, accountId: string): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) {
-    if (v !== undefined) {
-      env[k] = v;
-    }
-  }
-  env.CLOUDFLARE_API_TOKEN = token;
-  env.CLOUDFLARE_ACCOUNT_ID = accountId;
-  env.WRANGLER_SEND_METRICS = "false";
-  return env;
-}
+const SECRET_TYPES = ["secret_text", "secret_key"];
 
 function redactSecrets(text: string, sensitiveValues: string[]): string {
   const unique = [...new Set(sensitiveValues.filter((v) => v.length > 0))].sort(
@@ -203,102 +144,226 @@ function redactSecrets(text: string, sensitiveValues: string[]): string {
   return out;
 }
 
-function tailLines(text: string, maxLines: number): string {
-  const normalized = text.replace(/\r?\n$/, "");
-  if (normalized.length === 0) {
-    return "";
+/** Runs `fn` and turns any failure into a WranglerError with the token and secrets scrubbed out. */
+async function step(what: string, sensitive: string[], fn: () => Promise<void>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = err instanceof CfError ? err.status : 1;
+    throw new WranglerError(redactSecrets(`${what} failed: ${msg}`, sensitive), status || 1);
   }
-  return normalized.split(/\r?\n/).slice(-maxLines).join("\n");
 }
 
-async function runWrangler(
-  ctx: WranglerCtx,
-  cfg: object,
-  buildArgs: (paths: { configPath: string; secretsPath?: string }) => string[],
-  secrets?: Record<string, string>,
-): Promise<void> {
-  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "slopmail-wrangler-"));
-  ensureExitHook();
-  activeTempDirs.add(tmpDir);
+function client(ctx: WranglerCtx, token = ctx.token): Promise<CfClient> {
+  return createClient(token, { accountId: ctx.accountId, fetchImpl: ctx.fetchImpl });
+}
+
+const scriptPath = (cf: CfClient, name: string) =>
+  `/accounts/${cf.accountId}/workers/scripts/${encodeURIComponent(name)}`;
+
+interface OtaAssets {
+  config: Record<string, unknown>;
+  files: Record<string, { hash: string; size: number; contentType: string }>;
+}
+
+/** payload/ota.json, written by the build: wrangler-compatible asset hashes and the asset config. */
+function readAssetManifest(payloadDir: string): OtaAssets {
+  const ota = JSON.parse(readFileSync(path.join(payloadDir, "ota.json"), "utf8")) as { assets?: OtaAssets };
+  if (!ota.assets?.files) throw new Error(`${path.join(payloadDir, "ota.json")} has no asset list`);
+  return ota.assets;
+}
+
+function jwtClaims(jwt: string): Record<string, unknown> {
   try {
-    const configPath = path.join(tmpDir, "wrangler.json");
-    await writeFile(configPath, JSON.stringify(cfg, null, 2), { mode: 0o600 });
-
-    let secretsPath: string | undefined;
-    if (secrets && Object.keys(secrets).length > 0) {
-      secretsPath = path.join(tmpDir, "secrets.json");
-      await writeFile(secretsPath, JSON.stringify(secrets, null, 2), {
-        mode: 0o600,
-      });
-    }
-
-    const args = buildArgs({ configPath, secretsPath });
-    const spawnFn = ctx.spawn ?? defaultSpawn;
-    const result = await spawnFn({
-      args,
-      env: buildEnv(ctx.token, ctx.accountId),
-      cwd: tmpDir,
-    });
-
-    if (result.code !== 0) {
-      const sensitive = [ctx.token, ...Object.values(secrets ?? {})];
-      const tail = redactSecrets(
-        tailLines(result.stderr, STDERR_TAIL_LINES),
-        sensitive,
-      );
-      const message =
-        tail.length > 0
-          ? `wrangler exited with code ${result.code}:\n${tail}`
-          : `wrangler exited with code ${result.code}`;
-      throw new WranglerError(message, result.code);
-    }
-  } finally {
-    activeTempDirs.delete(tmpDir);
-    await rm(tmpDir, { recursive: true, force: true });
+    const part = jwt.split(".")[1] ?? "";
+    return JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as Record<string, unknown>;
+  } catch {
+    return {};
   }
+}
+
+/** Uploads the web assets Cloudflare doesn't have yet; returns the completion token for the script upload. */
+async function uploadAssets(ctx: WranglerCtx, cf: CfClient, name: string, dir: string, assets: OtaAssets): Promise<string> {
+  const manifest: Record<string, { hash: string; size: number }> = {};
+  const byHash = new Map<string, { path: string; contentType: string }>();
+  for (const [p, f] of Object.entries(assets.files)) {
+    manifest[p] = { hash: f.hash, size: f.size };
+    byHash.set(f.hash, { path: p, contentType: f.contentType });
+  }
+  const session = await cf.request<{ jwt?: string; buckets?: string[][] }>(
+    "POST",
+    `${scriptPath(cf, name)}/assets-upload-session`,
+    { body: { manifest } },
+  );
+  if (!session?.jwt) throw new Error("Cloudflare returned no asset upload token");
+  const hashes = (session.buckets ?? []).flat();
+  if (hashes.length === 0) return session.jwt;
+
+  const read = (hash: string) => {
+    const entry = byHash.get(hash);
+    if (!entry) throw new Error(`Cloudflare asked for an unknown asset ${hash}`);
+    return { ...entry, bytes: readFileSync(path.join(dir, ...entry.path.split("/").filter(Boolean))) };
+  };
+  const upload = await client(ctx, session.jwt);
+  const base = `/accounts/${cf.accountId}/workers/assets/upload`;
+  const single = jwtClaims(session.jwt).wrangler_single_asset_uploads === true;
+  let completion = "";
+  if (single) {
+    for (const hash of hashes) {
+      const a = read(hash);
+      const r = await upload.request<{ jwt?: string } | null>("POST", `${base}/${hash}`, {
+        body: new Blob([a.bytes], { type: a.contentType }),
+      });
+      if (r?.jwt) completion = r.jwt;
+    }
+  } else {
+    for (const bucket of session.buckets ?? []) {
+      if (bucket.length === 0) continue;
+      const form = new FormData();
+      for (const hash of bucket) {
+        const a = read(hash);
+        form.append(hash, new File([a.bytes.toString("base64")], hash, { type: a.contentType }), hash);
+      }
+      const r = await upload.request<{ jwt?: string } | null>("POST", base, { query: { base64: "true" }, body: form });
+      if (r?.jwt) completion = r.jwt;
+    }
+  }
+  if (!completion) throw new Error("Cloudflare returned no asset completion token");
+  return completion;
+}
+
+/** Which Durable Object migrations to send, given the deployed script's migration tag (as wrangler does). */
+async function migrationsToUpload(cf: CfClient, cfg: WorkerConfig): Promise<object | undefined> {
+  const list = cfg.migrations ?? [];
+  if (list.length === 0) return undefined;
+  let tag: string | undefined;
+  try {
+    const svc = await cf.request<{ default_environment?: { script?: { migration_tag?: string } } }>(
+      "GET",
+      `/accounts/${cf.accountId}/workers/services/${encodeURIComponent(cfg.name)}`,
+    );
+    tag = svc?.default_environment?.script?.migration_tag || undefined;
+  } catch (err) {
+    if (!(err instanceof CfError && err.status === 404)) throw err;
+  }
+  const steps = (from: number) => list.slice(from).map(({ tag: _tag, ...rest }) => rest);
+  const newTag = list[list.length - 1]!.tag;
+  if (!tag) return { new_tag: newTag, steps: steps(0) };
+  const i = list.findIndex((m) => m.tag === tag);
+  if (i === -1) return { old_tag: tag, new_tag: newTag, steps: steps(0) };
+  if (i === list.length - 1) return undefined;
+  return { old_tag: tag, new_tag: newTag, steps: steps(i + 1) };
+}
+
+function bindingsFor(cfg: WorkerConfig, secrets: Record<string, string>): object[] {
+  const out: object[] = [];
+  for (const [name, text] of Object.entries(cfg.vars ?? {})) out.push({ name, type: "plain_text", text });
+  for (const [name, text] of Object.entries(secrets)) out.push({ name, type: "secret_text", text });
+  for (const d of cfg.durable_objects?.bindings ?? []) {
+    out.push({ name: d.name, type: "durable_object_namespace", class_name: d.class_name });
+  }
+  for (const r of cfg.r2_buckets ?? []) out.push({ name: r.binding, type: "r2_bucket", bucket_name: r.bucket_name });
+  for (const d of cfg.d1_databases ?? []) out.push({ name: d.binding, type: "d1", database_id: d.database_id });
+  for (const s of cfg.services ?? []) {
+    out.push({ name: s.binding, type: "service", service: s.service, entrypoint: s.entrypoint });
+  }
+  if (cfg.ai) out.push({ name: cfg.ai.binding, type: "ai" });
+  if (cfg.assets) out.push({ name: cfg.assets.binding, type: "assets" });
+  return out;
+}
+
+/** The equivalent of `wrangler deploy --config <cfg> [--secrets-file <secrets>]` for a no_bundle Worker. */
+async function deploy(ctx: WranglerCtx, cfg: WorkerConfig, secrets: Record<string, string> = {}): Promise<void> {
+  const cf = await client(ctx);
+  const moduleDir = path.dirname(cfg.main);
+  const main = path.basename(cfg.main);
+  const modules = [main, ...readdirSync(moduleDir).filter((f) => f !== main && /\.m?js$/.test(f)).sort()];
+
+  let assets: { jwt: string; config: Record<string, unknown> } | undefined;
+  if (cfg.assets) {
+    const manifest = readAssetManifest(path.dirname(cfg.assets.directory));
+    const jwt = await uploadAssets(ctx, cf, cfg.name, cfg.assets.directory, manifest);
+    assets = { jwt, config: manifest.config };
+  }
+  const migrations = await migrationsToUpload(cf, cfg);
+
+  const metadata = {
+    main_module: main,
+    bindings: bindingsFor(cfg, secrets),
+    compatibility_date: cfg.compatibility_date,
+    ...(cfg.compatibility_flags && { compatibility_flags: cfg.compatibility_flags }),
+    ...(migrations && { migrations }),
+    keep_bindings: SECRET_TYPES,
+    ...(assets && { assets }),
+    ...(cfg.observability && { observability: cfg.observability }),
+  };
+  const form = new FormData();
+  form.set("metadata", JSON.stringify(metadata));
+  for (const m of modules) {
+    form.set(m, new File([readFileSync(path.join(moduleDir, m))], m, { type: "application/javascript+module" }));
+  }
+  await cf.request<unknown>("PUT", scriptPath(cf, cfg.name), { body: form });
+
+  if (cfg.triggers?.crons) {
+    await cf.request<unknown>("PUT", `${scriptPath(cf, cfg.name)}/schedules`, {
+      body: cfg.triggers.crons.map((cron) => ({ cron })),
+    });
+  }
+  // Preview URLs follow workers.dev when not configured, so both go off together.
+  await cf.request<unknown>("POST", `${scriptPath(cf, cfg.name)}/subdomain`, {
+    body: { enabled: cfg.workers_dev, previews_enabled: cfg.workers_dev },
+    headers: { "Cloudflare-Workers-Script-Api-Date": "2025-08-01" },
+  });
 }
 
 export async function deployInstall(
   ctx: WranglerCtx,
-  cfg: object,
+  cfg: WorkerConfig,
   secrets?: Record<string, string>,
 ): Promise<void> {
-  await runWrangler(
-    ctx,
-    cfg,
-    ({ configPath, secretsPath }) => {
-      const args = ["deploy", "--config", configPath];
-      if (secretsPath) {
-        args.push("--secrets-file", secretsPath);
-      }
-      return args;
-    },
-    secrets,
+  await step(`Deploying ${cfg.name}`, [ctx.token, ...Object.values(secrets ?? {})], () =>
+    deploy(ctx, cfg, secrets),
   );
 }
 
-export async function applyMigrations(
-  ctx: WranglerCtx,
-  cfg: object,
-): Promise<void> {
-  await runWrangler(ctx, cfg, ({ configPath }) => [
-    "d1",
-    "migrations",
-    "apply",
-    "DB",
-    "--remote",
-    "--config",
-    configPath,
-  ]);
+export async function deployScheduler(ctx: WranglerCtx, cfg: WorkerConfig): Promise<void> {
+  await step(`Deploying ${cfg.name}`, [ctx.token], () => deploy(ctx, cfg));
 }
 
-export async function deployScheduler(
-  ctx: WranglerCtx,
-  cfg: object,
-): Promise<void> {
-  await runWrangler(ctx, cfg, ({ configPath }) => [
-    "deploy",
-    "--config",
-    configPath,
-  ]);
+const MIGRATIONS_TABLE = "d1_migrations";
+
+/** The equivalent of `wrangler d1 migrations apply DB --remote`: each pending file plus its bookkeeping row in one query. */
+export async function applyMigrations(ctx: WranglerCtx, cfg: WorkerConfig): Promise<void> {
+  await step("Applying D1 migrations", [ctx.token], async () => {
+    const db = cfg.d1_databases?.find((d) => d.binding === "DB");
+    if (!db) throw new Error("no DB binding in the config");
+    const cf = await client(ctx);
+    const query = async (sql: string) => {
+      const results = await cf.request<{ success?: boolean; results?: { name?: string }[] }[]>(
+        "POST",
+        `/accounts/${cf.accountId}/d1/database/${encodeURIComponent(db.database_id)}/query`,
+        { body: { sql: sql.replace(/\r\n/g, "\n") } },
+      );
+      if ((results ?? []).some((r) => r.success === false)) throw new Error("D1 reported a failed statement");
+      return results ?? [];
+    };
+    await query(
+      `CREATE TABLE IF NOT EXISTS ${MIGRATIONS_TABLE}(
+\t\tid         INTEGER PRIMARY KEY AUTOINCREMENT,
+\t\tname       TEXT UNIQUE,
+\t\tapplied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+);`,
+    );
+    const applied = new Set(
+      ((await query(`SELECT * FROM ${MIGRATIONS_TABLE} ORDER BY id`))[0]?.results ?? []).map((r) => r.name),
+    );
+    const pending = readdirSync(db.migrations_dir)
+      .filter((f) => f.endsWith(".sql") && !applied.has(f))
+      .sort();
+    for (const name of pending) {
+      const sql = readFileSync(path.join(db.migrations_dir, name), "utf8");
+      await query(`${sql}\nINSERT INTO ${MIGRATIONS_TABLE} (name)\nvalues ('${name.replace(/'/g, "''")}');`);
+    }
+  });
 }

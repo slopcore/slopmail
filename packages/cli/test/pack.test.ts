@@ -80,7 +80,7 @@ describe("npm pack contents and package metadata", () => {
       expect(file.size).toBeLessThan(20 * 1024 * 1024);
     }
 
-    // Total tarball and unpacked size below 15 MB (wrangler is an external dependency)
+    // Total tarball and unpacked size below 15 MB
     expect(packed.size).toBeLessThan(15 * 1024 * 1024);
     expect(packed.unpackedSize).toBeLessThan(15 * 1024 * 1024);
     },
