@@ -431,7 +431,7 @@ function createFakeWrangler(
     },
     async deployInstall(_ctx, cfg, secrets) {
       deployCount += 1;
-      const cfgObj = cfg as Record<string, unknown>;
+      const cfgObj = cfg as unknown as Record<string, unknown>;
       log.deploys.push({ cfg: cfgObj, secrets: secrets ? { ...secrets } : undefined });
 
       if (opts.failFirstDeploy && deployCount === 1) {
@@ -469,7 +469,7 @@ function createFakeWrangler(
       });
     },
     async deployScheduler(_ctx, cfg) {
-      log.schedulers.push(cfg as Record<string, unknown>);
+      log.schedulers.push(cfg as unknown as Record<string, unknown>);
     },
   };
 

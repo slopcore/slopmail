@@ -72,7 +72,8 @@ describe("buildShrinkwrap", () => {
     const sw = buildShrinkwrap(lock, pkg);
     const keys = Object.keys(sw.packages).filter((k) => k !== "");
 
-    expect(keys).toContain("node_modules/wrangler");
+    // The CLI talks to the Cloudflare API itself, so `npx slopmail` installs nothing else.
+    expect(keys).toEqual([]);
     for (const key of keys) {
       expect(sw.packages[key].integrity, key).toMatch(/^sha512-/);
       expect(sw.packages[key].resolved, key).toMatch(/^https:\/\/registry\.npmjs\.org\//);

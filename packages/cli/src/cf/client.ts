@@ -18,6 +18,7 @@ export interface CfRequestOptions {
   query?: Record<string, string | number>;
   body?: unknown;
   raw?: boolean;
+  headers?: Record<string, string>;
 }
 
 export interface CfPaginateOptions {
@@ -97,6 +98,7 @@ function createTransport(token: string, fetchImpl: typeof fetch) {
   async function send(method: string, path: string, opts?: CfRequestOptions): Promise<Response> {
     const url = buildUrl(path, opts?.query);
     const headers = new Headers();
+    for (const [k, v] of Object.entries(opts?.headers ?? {})) headers.set(k, v);
     headers.set("Authorization", `Bearer ${token}`);
 
     let body: BodyInit | undefined;

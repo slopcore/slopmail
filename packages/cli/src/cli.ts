@@ -16,7 +16,6 @@ import { createUi, type Ui } from "./ui.js";
 import { CLI_VERSION } from "./version.js";
 import {
   applyMigrations,
-  cleanupWranglerTempDirs,
   deployInstall,
   deployScheduler,
 } from "./wrangler.js";
@@ -301,7 +300,6 @@ function isMainModule(): boolean {
 
 if (isMainModule()) {
   process.on("SIGINT", () => {
-    cleanupWranglerTempDirs();
     console.error("\nCancelled — nothing else was changed");
     process.exit(130);
   });
