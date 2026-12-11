@@ -462,6 +462,13 @@ describe("SettingsView", () => {
     const b = w.findAll("button").find((x) => x.text() === "Turn on notifications")!;
     expect(b.attributes("disabled")).toBeDefined();
   });
+  it("shows the passkey each session signed in with, when it has a name", async () => {
+    ep.sessions.mockResolvedValue({ sessions: [{ ...se("cur", true), passkey_name: "MacBook" }, { ...se("other", false), passkey_name: null }] });
+    const { w } = await mountAt(SettingsView, "/settings");
+    const rows = w.findAll('section[aria-labelledby="s-se"] li');
+    expect(rows[0]!.text()).toContain("Passkey “MacBook”");
+    expect(rows[1]!.text()).not.toContain("Passkey");
+  });
   it("renders passkeys and sessions while push state is still pending", async () => {
     push.pushState.mockReturnValueOnce(new Promise(() => {}));
     const { w } = await mountAt(SettingsView, "/settings");

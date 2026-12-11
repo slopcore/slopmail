@@ -297,6 +297,16 @@ describe("settings", () => {
     expect((await post("/api/auth/enroll/options", { token })).status).toBe(403);
   });
 
+  it("lists each session with the name of the passkey it signed in with", async () => {
+    const cookie = await loginAs();
+    const hash = await sha256Hex(cookie.split("=")[1]!);
+    // A session whose passkey is unknown still lists, with no name.
+    await env.DB.prepare("INSERT INTO sessions (id_hash, created_at, expires_at) VALUES ('orphan', ?, ?)").bind(Date.now(), Date.now() + 3600_000).run();
+    const list = (await (await api("/api/settings/sessions", { cookie })).json()) as { sessions: { id_hash: string; passkey_name: string | null }[] };
+    expect(list.sessions.find((s) => s.id_hash === hash)?.passkey_name).toBe("test");
+    expect(list.sessions.find((s) => s.id_hash === "orphan")?.passkey_name).toBeNull();
+  });
+
   it("revoking the current session makes it 401", async () => {
     const cookie = await loginAs();
     const hash = await sha256Hex(cookie.split("=")[1]!);
