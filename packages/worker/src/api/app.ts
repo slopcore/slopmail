@@ -15,6 +15,7 @@ import { sendRoutes } from "./routes/send";
 import { pushRoutes } from "./routes/push";
 import { updateRoutes } from "./routes/update";
 import { usageRoutes } from "./routes/usage";
+import { domainRoutes } from "./routes/domain";
 import { readThreading } from "./badge";
 import { liveTopics } from "../live/topics";
 
@@ -59,6 +60,7 @@ export function buildApp(): Hono<AppEnv> {
   app.route("/api/avatars", avatarRoutes);
   app.route("/api/update", updateRoutes);
   app.route("/api/usage", usageRoutes);
+  app.route("/api/domain", domainRoutes);
   app.route("/api/spam", spamRoutes);
   app.route("/api/images", imageRoutes);
   app.route("/api/senders", senderRoutes);

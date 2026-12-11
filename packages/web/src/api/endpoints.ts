@@ -4,6 +4,7 @@ import { clearSession } from "../session";
 import { syncNow } from "../mail/sync";
 import type {
   AddressRuleInput,
+  DomainReport,
   AllowedSender,
   AddressesPage,
   SpamSender,
@@ -182,6 +183,7 @@ export const notificationsLatest = () => api<{ items: NotificationItem[] }>("/ap
 export const health = () => api<{ ok: true; version: string }>("/api/health", { cache: "no-store" });
 export const updateStatus = () => api<UpdateStatus>("/api/update", { cache: "no-store" });
 export const usage = () => api<UsageReport>("/api/usage", { cache: "no-store" });
+export const domainChecks = () => api<DomainReport>("/api/domain", { cache: "no-store" });
 export const refreshUsage = () => api<UsageReport>("/api/usage/refresh", { method: "POST" });
 export const checkForUpdate = () => api<UpdateStatus>("/api/update/check", { method: "POST" });
 export const applyUpdateStep = (version: string, step: UpdateStep) =>

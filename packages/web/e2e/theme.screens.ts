@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Page, type Route, expect, test } from "@playwright/test";
 
@@ -27,6 +28,9 @@ const eml = [
   "<p>Hi! Are we still on for the market on Saturday? I can bring the folding table if you bring coffee.</p><p>&mdash; D</p>",
 ].join("\r\n");
 
+// Made by the Worker's checks against a half-set-up fake zone, so every status shows.
+const domainReport = JSON.parse(readFileSync(resolve(import.meta.dirname, "fixtures/domain-report.json"), "utf8")) as unknown;
+
 const json = (route: Route, body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 
 async function mockApi(page: Page) {
@@ -48,6 +52,7 @@ async function mockApi(page: Page) {
       if (p === "/api/settings/passkeys") return json(route, { passkeys: [{ id: "k1", name: "Laptop", transports: [], created_at: now, last_used_at: now }] });
       if (p === "/api/settings/sessions") return json(route, { sessions: [{ id_hash: "s1", passkey_id: "k1", user_agent: "Chrome on macOS", created_at: now, expires_at: now + 9e8, current: true }] });
       if (p === "/api/update") return json(route, { current: "0.1.2", latest: "0.2.0", checkedAt: now, updateAvailable: true, canApply: true, needsCli: false, cliCommand: "npx slopmail example.test", checkError: null });
+      if (p === "/api/domain") return json(route, domainReport);
       if (p === "/api/badge") return json(route, { unread: 2 });
       if (p === "/api/notifications/latest") return json(route, { items: [] });
       return json(route, {});
@@ -55,7 +60,7 @@ async function mockApi(page: Page) {
   );
 }
 
-const SCREENS = ["/login", "/view/inbox", "/view/inbox/thread/a", "/compose", "/settings", "/settings#tags", "/settings#addresses"];
+const SCREENS = ["/login", "/view/inbox", "/view/inbox/thread/a", "/compose", "/settings", "/settings#tags", "/settings#addresses", "/settings#domain"];
 const SIZES = [
   { name: "desktop", width: 1280, height: 800, zoom: false },
   { name: "phone", width: 390, height: 844, zoom: false },

@@ -47,7 +47,7 @@ describe("colour tokens", () => {
 
   for (const [scheme, i] of SCHEMES) {
     it(`text colours are readable on the backgrounds (${scheme})`, () => {
-      for (const fg of ["--text", "--text-muted", "--accent", "--accent-2", "--danger"])
+      for (const fg of ["--text", "--text-muted", "--accent", "--accent-2", "--danger", "--ok", "--warn"])
         for (const bg of ["--bg", "--surface", "--surface-2"])
           expect(contrast(tok(fg, i), tok(bg, i)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(tok("--on-accent", i), tok("--accent", i)), "--on-accent on --accent").toBeGreaterThanOrEqual(4.5);
