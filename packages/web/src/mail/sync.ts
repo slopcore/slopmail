@@ -199,9 +199,11 @@ async function fetchCounts(force: boolean, notify: boolean, gen: number): Promis
   currentRev = body.rev;
   folderCounts.value = body.counts;
   if (typeof body.threading === "boolean") setThreading(body.threading);
-  setDocumentTitle(body.counts.inbox);
-  await setBadge(body.counts.inbox);
-  if (body.counts.inbox === 0) await closeAllNotifications();
+  // Badge and title count unread mail across the inbox and every tag (All Mail), like push notifications.
+  const unread = body.counts.all ?? body.counts.inbox;
+  setDocumentTitle(unread);
+  await setBadge(unread);
+  if (unread === 0) await closeAllNotifications();
   if ((notify || pendingNotify) && prevRev !== null && body.rev !== prevRev) {
     notifyMailboxChanged();
   }

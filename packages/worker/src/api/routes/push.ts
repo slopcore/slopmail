@@ -49,7 +49,7 @@ pushRoutes.get("/notifications/latest", async (c) => {
   const unread = unreadCount(c.env.DB, threading);
   const r = await c.env.DB.prepare(
     `SELECT id, thread_id, from_name, from_addr, subject, received_at FROM messages
-     WHERE read = 0 AND in_inbox = 1 AND archived = 0 AND trashed_at IS NULL AND direction = 'in' AND received_at >= ?
+     WHERE read = 0 AND direction = 'in' AND spam = 0 AND archived = 0 AND trashed_at IS NULL AND received_at >= ?
      ORDER BY received_at DESC, id DESC LIMIT 5`,
   )
     .bind(Date.now() - 10 * 60 * 1000)

@@ -145,6 +145,6 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
         return false;
       }),
     );
-  // Mail that doesn't land in the inbox (tagged, skip-inbox or spam) must not ping: there is nothing new there to look at.
-  if (inInbox) ctx.waitUntil(onStored(env, ctx, id));
+  // Every kept message pings, tagged or not (it shows in All Mail); only spam stays quiet.
+  if (!spam) ctx.waitUntil(onStored(env, ctx, id));
 }

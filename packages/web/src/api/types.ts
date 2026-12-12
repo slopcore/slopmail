@@ -59,9 +59,9 @@ export interface Me {
 
 /** GET /api/counts (packages/worker/src/api/badge.ts, routes/push.ts) */
 export interface FolderCounts {
-  /** Untagged inbound mail; also drives the app badge and title. */
+  /** Untagged inbound mail. */
   inbox: number;
-  /** All Mail: inbound mail that isn't archived, spam or trashed, tagged or not. */
+  /** All Mail: inbound mail that isn't archived, spam or trashed, tagged or not. Drives the app badge and title. */
   all: number;
   sent: number;
   archive: number;

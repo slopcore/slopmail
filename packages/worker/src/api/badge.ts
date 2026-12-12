@@ -32,8 +32,8 @@ const SPAM_WHERE = "read = 0 AND spam = 1 AND trashed_at IS NULL";
 /** Unread inbox threads (when threaded) or messages (when unthreaded), capped at BADGE_MAX. */
 export async function unreadCount(db: D1Database, threaded?: boolean): Promise<number> {
   const isThreaded = threaded ?? (await readThreading(db));
-  const index = isThreaded ? "messages_unread_inbox_t" : "messages_unread_inbox";
-  const r = await db.prepare(folderCountSql(index, INBOX_WHERE, isThreaded)).bind(BADGE_MAX).first<{ n: number }>();
+  // The app badge counts unread mail across the inbox and every tag: All Mail, not just the (untagged) inbox.
+  const r = await db.prepare(folderCountSql("messages_unread_all", ALL_WHERE, isThreaded)).bind(BADGE_MAX).first<{ n: number }>();
   return r?.n ?? 0;
 }
 
