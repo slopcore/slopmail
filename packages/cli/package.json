@@ -1,6 +1,6 @@
 {
   "name": "slopmail",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Self-hosted personal email on your own Cloudflare account",
   "type": "module",
   "license": "MIT",
