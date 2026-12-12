@@ -147,7 +147,7 @@ describe("ingest", () => {
     expect(dump).not.toContain("alice");
   });
 
-  it("sends no push for mail that skips the inbox", async () => {
+  it("still pushes for mail that skips the inbox (it shows in All Mail)", async () => {
     await env.DB.batch([sub(1)]);
     await env.DB.exec("INSERT INTO tags (id, name) VALUES ('t1', 'shopping')");
     await env.DB.exec("INSERT INTO addresses (local_part, first_seen, action, tag_id, skip_inbox, reviewed) VALUES ('me', 1, 'tag', 't1', 1, 1)");
@@ -157,7 +157,7 @@ describe("ingest", () => {
     await handleEmail(fakeEmail(raw("Skipped")), env, ctx);
     await waitOnExecutionContext(ctx);
     expect((await env.DB.prepare("SELECT in_inbox FROM messages").first<{ in_inbox: number }>())!.in_inbox).toBe(0);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalled();
   });
 
   it("does not throw when push delivery fails", async () => {
@@ -234,12 +234,27 @@ describe("routes", () => {
     expect(b2.unread).toBe(1); // too old to notify about, still unread
   });
 
-  it("badge counts unread inbox mail only", async () => {
+  it("latest notifications include tagged mail that skipped the inbox, but not spam", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 201 })));
+    await env.DB.exec("INSERT OR IGNORE INTO tags (id, name) VALUES ('nt', 'news')");
+    await env.DB.exec("INSERT OR REPLACE INTO addresses (local_part, first_seen, action, tag_id) VALUES ('news', 1, 'tag', 'nt')");
+    const ctx = createExecutionContext();
+    await handleEmail(fakeEmail("From: Ann <ann@example.com>\r\nTo: news@example.test\r\nSubject: Weekly\r\nMessage-ID: <nt1@x>\r\n\r\nx", "news@example.test"), env, ctx);
+    await waitOnExecutionContext(ctx);
+    expect((await env.DB.prepare("SELECT in_inbox FROM messages WHERE message_id = 'nt1@x'").first<{ in_inbox: number }>())!.in_inbox).toBe(0);
+    const before = (await (await api("/api/notifications/latest", { cookie: await loginAs() })).json()) as { items: any[] };
+    expect(before.items.map((i) => i.subject)).toContain("Weekly");
+    await env.DB.exec("UPDATE messages SET spam = 1 WHERE message_id = 'nt1@x'");
+    const after = (await (await api("/api/notifications/latest", { cookie: await loginAs() })).json()) as { items: any[] };
+    expect(after.items.map((i) => i.subject)).not.toContain("Weekly");
+  });
+
+  it("badge counts unread mail across the inbox and every tag, but not spam, archived or trashed mail", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 201 })));
     const cookie = await loginAs();
     expect((await api("/api/badge")).status).toBe(401);
     const before = ((await (await api("/api/badge", { cookie })).json()) as { unread: number }).unread;
-    for (const n of [1, 2, 3, 4]) {
+    for (const n of [1, 2, 3, 4, 5, 6]) {
       const ctx = createExecutionContext();
       await handleEmail(fakeEmail(`From: b@example.com\r\nTo: me@example.test\r\nSubject: s${n}\r\nMessage-ID: <badge${n}@x>\r\n\r\nx`), env, ctx);
       await waitOnExecutionContext(ctx);
@@ -249,8 +264,13 @@ describe("routes", () => {
       env.DB.prepare("UPDATE messages SET read = 1 WHERE id = ?").bind(ids[0]),
       env.DB.prepare("UPDATE messages SET archived = 1 WHERE id = ?").bind(ids[1]),
       env.DB.prepare("UPDATE messages SET trashed_at = 1 WHERE id = ?").bind(ids[2]),
+      env.DB.prepare("UPDATE messages SET spam = 1, in_inbox = 0 WHERE id = ?").bind(ids[4]),
+      // Tagged: out of the inbox, still counted.
+      env.DB.prepare("INSERT OR IGNORE INTO tags (id, name) VALUES ('bt', 'badge-tag')"),
+      env.DB.prepare("INSERT INTO message_tags (message_id, tag_id, received_at) VALUES (?, 'bt', 1)").bind(ids[5]),
+      env.DB.prepare("UPDATE messages SET in_inbox = 0 WHERE id = ?").bind(ids[5]),
     ]);
     const after = ((await (await api("/api/badge", { cookie })).json()) as { unread: number }).unread;
-    expect(after - before).toBe(1);
+    expect(after - before).toBe(2);
   });
 });

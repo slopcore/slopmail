@@ -77,7 +77,7 @@ describe("live sync controller", () => {
           rev: 1,
           changed: true,
           threading: false,
-          counts: { inbox: 3, sent: 1, archive: 0, trash: 2, spam: 4, tags: { t1: 5 } },
+          counts: { inbox: 3, all: 8, sent: 1, archive: 0, trash: 2, spam: 4, tags: { t1: 5 } },
         }),
       )
       .mockResolvedValueOnce(
@@ -85,7 +85,7 @@ describe("live sync controller", () => {
           rev: 2,
           changed: true,
           threading: true,
-          counts: { inbox: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} },
+          counts: { inbox: 0, all: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} },
         }),
       );
     vi.stubGlobal("fetch", fetchMock);
@@ -97,9 +97,10 @@ describe("live sync controller", () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(FakeWebSocket.instances[0]!.url).toMatch(/^wss?:\/\/.+\/api\/live$/);
     expect(fetchMock).toHaveBeenCalledWith("/api/counts", expect.objectContaining({ cache: "no-store", credentials: "same-origin" }));
-    expect(sync.folderCounts.value).toEqual({ inbox: 3, sent: 1, archive: 0, trash: 2, spam: 4, tags: { t1: 5 } });
-    expect(document.title).toBe("(3) slopmail");
-    expect(setBadge).toHaveBeenCalledWith(3);
+    expect(sync.folderCounts.value).toEqual({ inbox: 3, all: 8, sent: 1, archive: 0, trash: 2, spam: 4, tags: { t1: 5 } });
+    // Badge and title count unread across the inbox and every tag (All Mail), not just the inbox.
+    expect(document.title).toBe("(8) slopmail");
+    expect(setBadge).toHaveBeenCalledWith(8);
     expect(setThreading).toHaveBeenCalledWith(false);
 
     await sync.syncNow();

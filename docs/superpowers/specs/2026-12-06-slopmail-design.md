@@ -309,7 +309,8 @@ are enough for the MVP.
   The Inbox holds only untagged inbound mail: tagging a message moves it out, and
   removing its last tag brings it back unless it is archived. All Mail shows every
   inbound message that isn't archived, spam or trashed, whatever its tags. The
-  app badge, title count and push notifications follow the Inbox.
+  app badge and title count show unread mail in All Mail (inbox and every tag),
+  and push notifications fire for all incoming mail except spam.
 - **Actions:** read/unread, archive, trash, restore, tag, reply, reply-all,
   forward, compose.
 - **Threads:** conversations are grouped.
