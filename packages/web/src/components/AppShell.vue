@@ -40,10 +40,10 @@ function openMenu() {
   }
 }
 
-// On a phone's top-level screens (not with a message open), a swipe in from the left edge opens the menu.
+// On a phone's top-level screens (not with a message or a Settings section open), a swipe in from the left edge opens the menu.
 // This also stops iOS sliding the whole app back to the previous page there.
 const onTopLevel = computed(
-  () => (route.path.startsWith("/view/") && !route.params.id) || route.path === "/settings" || route.path === "/search" || route.path === "/outbox",
+  () => (route.path.startsWith("/view/") && !route.params.id) || (route.path === "/settings" && !route.hash) || route.path === "/search" || route.path === "/outbox",
 );
 useEdgeSwipe(computed(() => !wide.value && onTopLevel.value), openMenu);
 

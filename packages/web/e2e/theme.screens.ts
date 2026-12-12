@@ -124,3 +124,27 @@ test("wordmark shows beside the logo on wide screens only", async ({ page }) => 
   await expect(page.locator(".top .wordmark")).toHaveCount(0);
   await expect(page.locator(".top img.logo")).toBeVisible();
 });
+
+// iPhone 13 (390×844) with Larger Text: <meta name="text-scale"> makes rem follow the iOS text size, so a bigger
+// root font size stands in for it. 135% is the largest standard size, 200% and 310% are Accessibility sizes.
+for (const theme of ["light", "dark"] as const)
+  test(`settings fits an iPhone 13 with Larger Text (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript((t) => localStorage.setItem("slopmail.theme", t), theme);
+    await mockApi(page);
+    for (const scale of [100, 135, 200, 310])
+      for (const path of ["/settings", "/settings#general", "/settings#account"]) {
+        await page.goto(path);
+        await page.waitForLoadState("networkidle");
+        await page.addStyleTag({ content: `html { font-size: ${scale}% }` });
+        await page.waitForTimeout(250);
+        const overflow = await page.evaluate(() => {
+          const main = document.querySelector(".main")!;
+          return Math.max(document.scrollingElement!.scrollWidth - innerWidth, main.scrollWidth - main.clientWidth);
+        });
+        expect(overflow, `${path} at ${scale}%`).toBeLessThanOrEqual(0);
+        if (path === "/settings") await expect(page.getByRole("link", { name: /Updates/ })).toBeVisible();
+        else await expect(page.getByRole("link", { name: "Settings", exact: true }).first()).toBeVisible();
+        await page.screenshot({ path: resolve(SHOTS, `${theme}-iphone13-${scale}-${path.replace(/[\/#]/g, "_").replace(/^_/, "")}.png`) });
+      }
+  });
