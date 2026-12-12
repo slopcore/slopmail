@@ -297,14 +297,12 @@ describe("SettingsView", () => {
     ep.spamSettings.mockResolvedValue({ enabled: true, threshold: 0.8, available: true });
     ep.spamAllowList.mockResolvedValue({ addresses: [] });
   });
+  const shown = (w: Awaited<ReturnType<typeof mountAt>>["w"]) =>
+    w.findAll("[data-section]").filter((d) => (d.element as HTMLElement).style.display !== "none").map((d) => d.attributes("data-section"));
+  const visible = (w: Awaited<ReturnType<typeof mountAt>>["w"], sel: string) => (w.get(sel).element as HTMLElement).style.display !== "none";
   it("shows one section at a time, chosen by the address", async () => {
     const { w, router } = await mountAt(SettingsView, "/settings#updates");
-    const shown = () => w.findAll("[data-section]").filter((d) => (d.element as HTMLElement).style.display !== "none").map((d) => d.attributes("data-section"));
-    expect(shown()).toEqual(["updates"]);
-    await w.get('nav[aria-label="Settings sections"] a').trigger("click", { button: 0 });
-    await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe("/settings");
-    expect(shown()).toEqual(["general"]);
+    expect(shown(w)).toEqual(["updates"]);
     expect(w.find('[data-section="addresses"]').exists()).toBe(false);
     await router.push("/settings#addresses");
     await flushPromises();
@@ -312,6 +310,44 @@ describe("SettingsView", () => {
     await router.push("/settings#tags");
     await flushPromises();
     expect(w.get('[data-section="tags"] h2').text()).toBe("Tags");
+  });
+  it("on a narrow screen, lists every section in groups and opens one with a way back", async () => {
+    const { w, router } = await mountAt(SettingsView, "/settings");
+    const nav = 'nav[aria-label="Settings sections"]';
+    expect(visible(w, nav)).toBe(true);
+    expect(visible(w, ".content")).toBe(false);
+    expect(w.findAll(`${nav} h2`).map((g) => g.text())).toEqual(["Mail", "Security", "This install"]);
+    expect(w.findAll(`${nav} a .title`).map((a) => a.text())).toEqual(["General", "Addresses", "Tags", "Spam", "Account", "Domain", "Usage", "Updates"]);
+    expect(w.get(`${nav} a`).text()).toContain("Theme, threads, images, notifications");
+    await w.get(`${nav} a[href="/settings#spam"]`).trigger("click", { button: 0 });
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/settings#spam");
+    expect(visible(w, nav)).toBe(false);
+    expect(visible(w, ".content")).toBe(true);
+    expect(shown(w)).toEqual(["spam"]);
+    await w.get("a.back").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/settings");
+    expect(visible(w, nav)).toBe(true);
+  });
+  it("on a wide screen, keeps the list beside the section and shows General by default", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+    try {
+      const { w, router } = await mountAt(SettingsView, "/settings");
+      const nav = 'nav[aria-label="Settings sections"]';
+      expect(w.classes()).toContain("split");
+      expect(visible(w, nav)).toBe(true);
+      expect(shown(w)).toEqual(["general"]);
+      expect(w.find("a.back").exists()).toBe(false);
+      expect(w.get(`${nav} a[aria-current]`).text()).toContain("General");
+      await w.get(`${nav} a[href="/settings#usage"]`).trigger("click", { button: 0 });
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe("/settings#usage");
+      expect(w.get(`${nav} a[aria-current]`).text()).toContain("Usage");
+      expect(visible(w, nav)).toBe(true);
+    } finally {
+      width.mockRestore();
+    }
   });
   it("theme radios switch the color scheme", async () => {
     localStorage.removeItem("slopmail.theme");
