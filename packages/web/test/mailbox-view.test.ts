@@ -24,6 +24,7 @@ const ep = vi.hoisted(() => ({
 vi.mock("../src/api/endpoints", () => ep);
 
 import { rowDrag } from "../src/mail/drag";
+import { folderCounts } from "../src/mail/sync";
 import { messagesTagged } from "../src/mail/events";
 import { toast } from "../src/mail/toast";
 import MailboxView from "../src/views/MailboxView.vue";
@@ -79,6 +80,7 @@ beforeEach(() => {
   ep.addresses.mockResolvedValue({ addresses: [], nextCursor: null });
   ep.threads.mockResolvedValue({ threads: [row()], nextCursor: null });
   ep.senderTagList.mockResolvedValue({ rules: [] });
+  folderCounts.value = { inbox: 0, all: 0, sent: 0, archive: 0, trash: 0, spam: 0, tags: {} };
 });
 
 describe("MailboxView", () => {
@@ -659,5 +661,56 @@ describe("MailboxView pane resize", () => {
     expect(mailbox.classes()).not.toContain("resized");
     expect((mailbox.element as HTMLElement).style.getPropertyValue("--list-width")).toBe("");
     expect(localStorage.getItem("slopmail.listWidth")).toBeNull();
+  });
+
+  describe("unread in tags button", () => {
+    const twoTags = { tags: [{ id: "tg1", name: "Receipts", color: null }, { id: "tg2", name: "News", color: null }] };
+
+    it("is hidden when no tag has unread mail, and outside the inbox", async () => {
+      folderCounts.value = { ...folderCounts.value, inbox: 2, all: 2 };
+      const { w } = await mountView();
+      expect(w.find('[data-action="tagged-unread"]').exists()).toBe(false);
+      folderCounts.value = { ...folderCounts.value, all: 5, tags: { tg1: 3 } };
+      const other = await mountView("all");
+      expect(other.w.find('[data-action="tagged-unread"]').exists()).toBe(false);
+    });
+
+    it("links straight to the only tag with unread mail, counting unread outside the inbox", async () => {
+      folderCounts.value = { ...folderCounts.value, inbox: 1, all: 4, tags: { tg1: 3 } };
+      const { w } = await mountView();
+      const btn = w.get('a[data-action="tagged-unread"]');
+      expect(btn.text()).toContain("Receipts");
+      expect(btn.get(".unread-count").text()).toBe("3");
+      expect(btn.attributes("href")).toBe(`/view/${encodeURIComponent("tag:tg1")}`);
+    });
+
+    it("lists every tag with unread mail, updating live as counts change", async () => {
+      ep.tags.mockResolvedValue(twoTags);
+      folderCounts.value = { ...folderCounts.value, inbox: 0, all: 4, tags: { tg1: 3, tg2: 2 } };
+      const { w, router } = await mountView();
+      const btn = w.get('button[data-action="tagged-unread"]');
+      expect(btn.get(".unread-count").text()).toBe("4"); // a thread under both tags counts once
+      expect(btn.attributes("aria-expanded")).toBe("false");
+      await btn.trigger("click");
+      expect(btn.attributes("aria-expanded")).toBe("true");
+      const links = w.findAll("#tagged-unread-list a");
+      expect(links.map((l) => l.text())).toEqual(["Receipts3", "News2"]);
+      await links[1]!.trigger("click");
+      await flushPromises();
+      expect(router.currentRoute.value.params.view).toBe("tag:tg2");
+
+      await router.push("/view/inbox");
+      await flushPromises();
+      folderCounts.value = { ...folderCounts.value, all: 0, tags: {} };
+      await flushPromises();
+      expect(w.find('[data-action="tagged-unread"]').exists()).toBe(false);
+    });
+
+    it("falls back to the busiest tag when its unread mail is all archived", async () => {
+      ep.tags.mockResolvedValue(twoTags);
+      folderCounts.value = { ...folderCounts.value, inbox: 0, all: 0, tags: { tg1: 1, tg2: 2 } };
+      const { w } = await mountView();
+      expect(w.get('[data-action="tagged-unread"] .unread-count').text()).toBe("2");
+    });
   });
 });

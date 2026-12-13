@@ -7,6 +7,7 @@ import type { MessageSet, Tag, ThreadSummary, View } from "../api/types";
 import NavIcon from "../components/NavIcon.vue";
 import NewAddressBanner from "../components/NewAddressBanner.vue";
 import SpamReleaseDialog from "../components/SpamReleaseDialog.vue";
+import TaggedUnreadButton from "../components/TaggedUnreadButton.vue";
 import ThreadRow, { type RowActions } from "../components/ThreadRow.vue";
 import { usePaneResize } from "../composables/usePaneResize";
 import { rowDrag, type DropTarget } from "../mail/drag";
@@ -438,6 +439,7 @@ async function refresh() {
             <span class="count" role="status">{{ selected.size }} selected</span>
           </div>
         </div>
+        <TaggedUnreadButton v-if="view === 'inbox'" :tags="tagList" />
         <p v-if="inSpam" class="msg">Spam is deleted after 30 days.</p>
         <p v-if="inTrash" class="msg trash-note">
           <span>Trash is deleted after 30 days.</span>
