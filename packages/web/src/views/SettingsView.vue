@@ -537,7 +537,10 @@ h1 { margin-block: 0.25rem 0; }
 
 /* The list of sections: a page of grouped rows when narrow, a sidebar when split. */
 .sections ul { list-style: none; padding: 0; margin: 0; }
-.sections .group { margin-block: 1.25rem 0.5rem; color: var(--text-muted); font-size: var(--pixel-size); letter-spacing: 0.04em; text-transform: uppercase; text-shadow: none; }
+/* Group names are labels, not links: plain small caps with a rule, so they don't read as one more pixel-font row. */
+.sections .group { display: flex; align-items: center; gap: 0.5rem; margin-block: 1.5rem 0.5rem; color: var(--text-muted); font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.12em; line-height: 1.4; text-transform: uppercase; text-shadow: none; }
+.sections .group::after { content: ""; flex: 1; border-block-start: 1px solid var(--border); }
+.sections .group:first-child { margin-block-start: 1rem; }
 .sections a { display: flex; align-items: center; gap: 0.75rem; min-block-size: max(3rem, var(--target-size)); padding: 0.625rem 0.75rem; color: var(--text); text-decoration: none; overflow-wrap: normal; }
 .sections a:hover { background: var(--surface-2); }
 .sections a:focus-visible { outline-offset: -2px; }
@@ -566,7 +569,8 @@ h1 { margin-block: 0.25rem 0; }
 .split { display: grid; grid-template-columns: 12rem minmax(0, 1fr); column-gap: 2rem; align-items: start; max-inline-size: 56rem; }
 .split h1 { grid-column: 1 / -1; }
 .split .sections { position: sticky; inset-block-start: 0; padding-block-end: 1rem; }
-.split .sections .group { margin-block: 1rem 0.25rem; padding-inline: 0.5rem; }
+.split .sections .group { margin-block: 1.25rem 0.25rem; padding-inline: 0.5rem 0; }
+.split .sections .group:first-child { margin-block-start: 0.5rem; }
 .split .sections a { min-block-size: var(--target-size); padding: 0.375rem 0.5rem; color: var(--text-muted); }
 .split .sections a:hover { color: var(--text); }
 .split .sections a[aria-current] { color: var(--text); background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
