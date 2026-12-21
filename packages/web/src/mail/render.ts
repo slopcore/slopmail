@@ -112,16 +112,29 @@ const BASE_STYLE =
   // The frame is sized to its content (EmailFrame), so the content must not take its height from the frame.
   `html,body{height:auto!important;min-height:0!important}`;
 
-export function buildSrcdoc(sanitizedHtml: string, opts: { allowRemote: boolean }): string {
+/**
+ * `safariLinks` points web links at Safari (see linksOpenInSafari). They navigate the top window because a new
+ * window would be the blank sheet again and the app's frame-src stops the scheme inside the frame. It can't be a
+ * click listener: WebKit doesn't run those in a sandbox without allow-scripts (bugs.webkit.org/show_bug.cgi?id=218086).
+ */
+export function buildSrcdoc(sanitizedHtml: string, opts: { allowRemote: boolean; safariLinks?: boolean }): string {
   let body = sanitizedHtml;
-  if (opts.allowRemote) {
+  if (opts.allowRemote || opts.safariLinks) {
     const doc = new DOMParser().parseFromString(`<!doctype html><html><body>${sanitizedHtml}</body></html>`, "text/html");
-    for (const name of MOVED) {
+    for (const name of opts.allowRemote ? MOVED : []) {
       for (const el of Array.from(doc.querySelectorAll(`[data-sm-${name}]`))) {
         const v = el.getAttribute(`data-sm-${name}`)!;
         el.removeAttribute(`data-sm-${name}`);
         const ok = name === "srcset" ? /^\s*https?:\/\//i.test(v) : REMOTE_STRICT.test(v.trim());
         if (ok) el.setAttribute(name === "xlink-href" ? "xlink:href" : name, v);
+      }
+    }
+    for (const el of opts.safariLinks ? Array.from(doc.querySelectorAll("a, area")) : []) {
+      for (const attr of ["href", "xlink:href"]) {
+        const href = el.getAttribute(attr)?.trim();
+        if (!href || !REMOTE.test(href)) continue;
+        el.setAttribute(attr, `x-safari-${new URL(href).href}`);
+        el.setAttribute("target", "_top");
       }
     }
     body = doc.body.innerHTML;

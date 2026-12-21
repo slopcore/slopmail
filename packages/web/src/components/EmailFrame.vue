@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { alwaysLoadImages, imageAllowed, loadImageAllowed } from "../mail/imageAllow";
 import { buildSrcdoc } from "../mail/render";
+import { linksOpenInSafari } from "../platform";
 
 /** `sender` is set only when the sender can be trusted to be who they say: it allows "always". */
 const props = defineProps<{ html: string; remoteCount: number; sender?: string | null }>();
@@ -26,7 +27,11 @@ const listed = computed(() => !!props.sender && imageAllowed.value.includes(prop
 const allowRemote = computed(() => clicked.value || listed.value);
 // Once images are loaded by hand, still offer to remember the sender.
 const offerAlways = computed(() => clicked.value && !!props.sender && props.remoteCount > 0 && !listed.value);
-const srcdoc = computed(() => buildSrcdoc(props.html, { allowRemote: allowRemote.value }));
+const safariLinks = linksOpenInSafari();
+// Safari links navigate the top window, so only they need permission to.
+const sandbox = "allow-same-origin allow-popups allow-popups-to-escape-sandbox" +
+  (safariLinks ? " allow-top-navigation-by-user-activation" : "");
+const srcdoc = computed(() => buildSrcdoc(props.html, { allowRemote: allowRemote.value, safariLinks }));
 
 // The frame is as tall as the message, so the page scrolls rather than the frame. Reading its size needs
 // allow-same-origin; without allow-scripts nothing in the message can run.
@@ -78,7 +83,7 @@ async function always() {
       <button type="button" class="quiet" :title="`Always load images from ${sender}`" @click="always">Always load</button>
       <span v-if="failed" role="alert">Couldn't save that.</span>
     </p>
-    <iframe ref="frame" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" :srcdoc="srcdoc" title="Email content" @load="fit"></iframe>
+    <iframe ref="frame" :sandbox="sandbox" :srcdoc="srcdoc" title="Email content" @load="fit"></iframe>
   </div>
 </template>
 
