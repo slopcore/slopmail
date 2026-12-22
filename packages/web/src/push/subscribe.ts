@@ -1,16 +1,10 @@
 import { ApiError } from "../api/client";
 import { pushSubscribe, pushUnsubscribe } from "../api/endpoints";
+import { isIos } from "../platform";
 
 export type PushState = "unsupported" | "needs-install" | "denied" | "off" | "on";
 
 const WAIT_MS = 4000;
-
-function isIos(): boolean {
-  const ua = navigator.userAgent ?? "";
-  if (/iPhone|iPad|iPod/.test(ua)) return true;
-  // iPadOS reports a desktop Mac UA but has a touch screen.
-  return navigator.platform === "MacIntel" && (navigator.maxTouchPoints ?? 0) > 1;
-}
 
 function supported(): boolean {
   return (

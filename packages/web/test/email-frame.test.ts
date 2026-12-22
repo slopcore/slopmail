@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EmailFrame from "../src/components/EmailFrame.vue";
 import { imageAllowed } from "../src/mail/imageAllow";
 
@@ -28,6 +28,31 @@ describe("EmailFrame", () => {
     expect(w.get("iframe").attributes("srcdoc")).toContain("img-src data: https:");
     expect(w.find("button").exists()).toBe(false);
   });
+});
+
+describe("EmailFrame, links in the installed iOS app", () => {
+  const html = '<a href="https://x.test/a?b=1&amp;c=2" target="_blank">web</a> <a href="mailto:a@b.test" target="_blank">mail</a>';
+  const nav = (ua: string, standalone?: boolean) => vi.stubGlobal("navigator", { userAgent: ua, platform: "", maxTouchPoints: 5, standalone });
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
+  const show = () => mount(EmailFrame, { props: { html, remoteCount: 0 } }).get("iframe");
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("hands web links to Safari and leaves mailto alone", () => {
+    nav(IPHONE, true);
+    const f = show();
+    expect(f.attributes("srcdoc")).toContain('<a href="x-safari-https://x.test/a?b=1&amp;c=2" target="_top">');
+    expect(f.attributes("srcdoc")).toContain('<a href="mailto:a@b.test" target="_blank">');
+    expect(f.attributes("sandbox")!.split(" ")).toContain("allow-top-navigation-by-user-activation");
+    expect(f.attributes("sandbox")).not.toContain("allow-scripts");
+  });
+
+  it.each([["Safari on iPhone", IPHONE, false], ["other browsers", "Mozilla/5.0 (X11; Linux x86_64)", undefined]])(
+    "changes nothing in %s", (_name, ua, standalone) => {
+      nav(ua, standalone);
+      const f = show();
+      expect(f.attributes("srcdoc")).toContain(html);
+      expect(f.attributes("sandbox")).not.toContain("allow-top-navigation");
+    });
 });
 
 describe("EmailFrame, always loading a sender's images", () => {
