@@ -107,6 +107,56 @@ describe("useEdgeSwipe", () => {
     btn.remove();
   });
 
+  it("clicks the button around an icon, which has no click() of its own", () => {
+    const { w } = setup();
+    wrapper = w;
+    const btn = document.createElement("button");
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    Object.defineProperty(icon, "click", { value: undefined });
+    btn.append(icon);
+    const clicked = vi.fn();
+    btn.addEventListener("click", clicked);
+    document.body.append(btn);
+    const spy = vi.spyOn(document, "elementFromPoint").mockReturnValue(icon);
+    touch("touchstart", 5, 300);
+    touch("touchend", 5, 300);
+    expect(clicked).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    btn.remove();
+  });
+
+  it("passes a tap on an email's edge strip to the email underneath", () => {
+    const { w } = setup();
+    wrapper = w;
+    const body = document.createElement("div");
+    const frame = document.createElement("iframe");
+    const strip = document.createElement("div");
+    strip.setAttribute("data-edge-strip", "");
+    body.append(frame, strip);
+    document.body.append(body);
+    const link = { click: vi.fn() };
+    const inner = vi.fn(() => link);
+    Object.defineProperty(frame, "contentDocument", { value: { elementFromPoint: inner } });
+    frame.getBoundingClientRect = () => ({ left: 0, top: 200 }) as DOMRect;
+    const spy = vi.spyOn(document, "elementFromPoint").mockReturnValue(strip);
+    touch("touchstart", 5, 300);
+    touch("touchend", 5, 300);
+    expect(inner).toHaveBeenCalledWith(5, 100);
+    expect(link.click).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    body.remove();
+  });
+
+  it("leaves touches alone while a dialog is open", () => {
+    const { w } = setup();
+    wrapper = w;
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("open", "");
+    document.body.append(dialog);
+    expect(touch("touchstart", 5, 300).defaultPrevented).toBe(false);
+    dialog.remove();
+  });
+
   it("scrolls the list on a vertical drag from the edge", () => {
     const { w } = setup();
     wrapper = w;
