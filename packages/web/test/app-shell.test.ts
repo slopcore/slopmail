@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 import { RouterView, createMemoryHistory, createRouter } from "vue-router";
 import type { FolderCounts } from "../src/api/types";
@@ -116,6 +116,60 @@ describe("app shell brand", () => {
     expect(countIn(`/view/${encodeURIComponent("tag:t1")}`)).toBe("4");
     expect(countIn(`/view/${encodeURIComponent("tag:t2")}`)).toBeNull();
 
+    w.unmount();
+  });
+});
+
+describe("left-edge swipe on a phone", () => {
+  beforeEach(() => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const swipe = async () => {
+    for (const [type, x] of [["touchstart", 5], ["touchmove", 120], ["touchend", 120]] as const) {
+      const e = new Event(type, { cancelable: true });
+      Object.defineProperty(e, "touches", { value: type === "touchend" ? [] : [{ clientX: x, clientY: 300 }] });
+      document.dispatchEvent(e);
+    }
+    await new Promise((r) => setTimeout(r, 0));
+    await flushPromises();
+  };
+  async function open(...paths: string[]) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: ["/view/:view", "/view/:view/thread/:id", "/thread/:id", "/search"].map((path) => ({ path, component: blank })),
+    });
+    for (const p of paths) await router.push(p);
+    const w = mount(AppShell, { global: { plugins: [router] }, attachTo: document.body });
+    await flushPromises();
+    const nav = w.get("nav.nav").element as HTMLElement;
+    nav.showPopover = vi.fn();
+    return { router, w, nav };
+  }
+
+  it("goes back to the folder from a message, without opening the menu", async () => {
+    const { router, w, nav } = await open("/view/tag%3At1", "/view/tag%3At1/thread/a");
+    await swipe();
+    expect(router.currentRoute.value.params).toEqual({ view: "tag:t1" });
+    expect(nav.showPopover).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it("goes to the inbox from a message opened by a notification", async () => {
+    const { router, w } = await open("/thread/a");
+    await swipe();
+    expect(router.currentRoute.value.path).toBe("/view/inbox");
+    w.unmount();
+  });
+
+  it("opens the menu from a folder", async () => {
+    const { router, w, nav } = await open("/view/archive");
+    await swipe();
+    expect(nav.showPopover).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.path).toBe("/view/archive");
     w.unmount();
   });
 });

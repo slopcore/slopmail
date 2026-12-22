@@ -40,12 +40,23 @@ function openMenu() {
   }
 }
 
-// On a phone's top-level screens (not with a message or a Settings section open), a swipe in from the left edge opens the menu.
-// This also stops iOS sliding the whole app back to the previous page there.
+// On a phone, a swipe in from the left edge goes back to the folder from an open message, and opens the menu from the
+// top-level screens (not a Settings section). This also stops iOS sliding the whole app back to the previous page there.
+const inMessage = computed(() => !!route.params.id);
 const onTopLevel = computed(
   () => (route.path.startsWith("/view/") && !route.params.id) || (route.path === "/settings" && !route.hash) || route.path === "/search" || route.path === "/outbox",
 );
-useEdgeSwipe(computed(() => !wide.value && onTopLevel.value), openMenu);
+function backToList() {
+  const list = `/view/${encodeURIComponent(String(route.params.view ?? "inbox"))}`;
+  // Go back if that's where the message was opened from (a folder or a search), so history doesn't pile up.
+  const from = router.options.history.state.back;
+  if (typeof from === "string" && (from === list || from.startsWith("/search"))) router.back();
+  else void router.push(list);
+}
+useEdgeSwipe(
+  computed(() => !wide.value && (inMessage.value || onTopLevel.value)),
+  () => (inMessage.value ? backToList() : openMenu()),
+);
 
 // A notice is shown once: the next route change after it appears clears it.
 watch(

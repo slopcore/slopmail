@@ -80,7 +80,8 @@ See `docs/supply-chain.md`. In short: `.npmrc` sets `min-release-age=7`, `save-e
   theme (System/Light/Dark, `src/theme.ts`, saved per device in `localStorage` as `slopmail.theme`) works
   by setting `color-scheme` on `<html>`. Email bodies stay light on purpose (`EmailFrame.vue`).
 - One layout breakpoint: `min-width: 900px` (`AppShell.vue` and `MailboxView.vue`). Below it the nav is a
-  popover drawer, opened by the menu button or a swipe from the left edge on mailbox lists, Settings and Search
+  popover drawer, opened by the menu button or a swipe from the left edge on mailbox lists, Settings and Search.
+  In an open message the same swipe goes back to the list
   (`src/composables/useEdgeSwipe.ts`).
 - Icons are inline SVG line icons (`src/components/NavIcon.vue`); there is no icon library.
 - The CSP (`public/_headers`) forbids inline scripts: anything that must run before first render goes at
