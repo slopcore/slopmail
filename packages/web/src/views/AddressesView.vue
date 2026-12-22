@@ -104,7 +104,7 @@ async function ruleDone() {
         <div class="stats">
           <span>First seen <time :datetime="new Date(a.firstSeen).toISOString()">{{ dateFmt.format(new Date(a.firstSeen)) }}</time></span>
           <span>{{ a.messageCount }} messages</span>
-          <span>{{ a.droppedCount }} dropped</span>
+          <span>{{ a.droppedCount }} auto-deleted</span>
         </div>
         <!-- Rules stays rightmost, so it doesn't move when there's nothing to review. -->
         <div class="actions">

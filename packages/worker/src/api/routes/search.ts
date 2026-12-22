@@ -8,12 +8,15 @@ export const searchRoutes = new Hono<AppEnv>();
 /** Cap on FTS candidates considered before grouping, so cost does not scale with the mailbox. */
 const FTS_CAP = 500;
 
-/** Turns free text into a safe FTS5 query: each token quoted with prefix match, implicit AND. */
+/**
+ * Turns free text into a safe FTS5 query: each word quoted with prefix match, implicit AND. Punctuation stays inside
+ * the quotes, where the index's own tokenizer splits on it: `acme/api` finds "acme" followed by "api…".
+ */
 export function toFtsQuery(input: string): string | null {
   const tokens = input
     .split(/\s+/)
-    .map((t) => t.replace(/[^\p{L}\p{N}@._-]/gu, ""))
-    .filter((t) => t.length > 0);
+    .map((t) => t.replace(/["\0]/g, " ").trim())
+    .filter((t) => /[\p{L}\p{N}]/u.test(t));
   if (tokens.length === 0) return null;
   return tokens.map((t) => `"${t}"*`).join(" ");
 }
