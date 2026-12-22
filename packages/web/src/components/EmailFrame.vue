@@ -71,7 +71,7 @@ function fit() {
   observer.observe(doc.documentElement);
   observer.observe(doc.body);
   // An image can load wider than the frame without changing the height of the message.
-  for (const img of doc.images) observer.observe(img);
+  for (const img of doc.querySelectorAll("img")) observer.observe(img);
 }
 
 async function always() {
