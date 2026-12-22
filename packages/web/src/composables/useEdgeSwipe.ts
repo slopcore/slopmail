@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, type Ref } from "vue";
+import { isZoomed } from "./useZoomed";
 
 /** How close to the start edge (px) a touch must begin to count as an edge swipe. */
 export const EDGE = 32;
@@ -51,6 +52,8 @@ export function useEdgeSwipe(enabled: Ref<boolean>, onSwipe: () => void): void {
     start = null;
     // An open dialog is in front of whatever the swipe would act on.
     if (!enabled.value || document.querySelector("dialog[open]")) return;
+    // Zoomed in, dragging right from the edge is how you look around.
+    if (isZoomed()) return;
     if (e.touches.length !== 1 || !t || t.clientX > EDGE) return;
     e.preventDefault();
     start = { x: t.clientX, y: t.clientY, lastY: t.clientY, scroller: null, moved: false, swiped: false };

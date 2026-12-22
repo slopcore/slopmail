@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -167,6 +167,58 @@ test.describe.serial("slopmail in a real browser", () => {
     await page.reload();
     await expect(page.getByText("hostile", { exact: true }).first()).toBeVisible();
     await expect(banners).toHaveCount(0);
+  });
+
+  test("wide mail is shrunk to fit a phone and can be pinched back up", async ({ browser }) => {
+    await deliver("wide.eml");
+    const phone = await browser.newContext({ ...devices["iPhone 13"], storageState: await context.storageState() });
+    try {
+      const p = await phone.newPage();
+      await p.goto("/view/inbox");
+      await p.getByText("wide offers", { exact: true }).first().click();
+      const iframe = p.locator('iframe[title="Email content"]');
+      const mail = p.frameLocator('iframe[title="Email content"]');
+      await expect(mail.locator("body")).toHaveAttribute("style", /scale\(0\./);
+
+      const size = await mail.locator("html").evaluate((el) => ({
+        scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
+      }));
+      expect(size.scrollWidth, "nothing to scroll sideways").toBe(size.clientWidth);
+      expect(size.scrollHeight, "nothing cut off below").toBe(size.clientHeight);
+      const frame = (await iframe.boundingBox())!;
+      const right = (await mail.locator("#right").boundingBox())!;
+      const last = (await mail.locator("#last").boundingBox())!;
+      expect(right.x + right.width).toBeLessThanOrEqual(frame.x + frame.width);
+      const gap = frame.y + frame.height - (last.y + last.height);
+      expect(gap, "the frame ends where the message does").toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(20);
+      // Still laid out for a phone: only the drawing is smaller.
+      await expect(mail.locator("#phone")).toBeVisible();
+
+      await expect(p.locator("[data-edge-strip]")).toBeVisible();
+      const cdp = await phone.newCDPSession(p);
+      const y = Math.round(frame.y + 100);
+      const fingers = (apart: number) => [{ x: 195 - apart, y, id: 0 }, { x: 195 + apart, y, id: 1 }];
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(40) });
+      for (let apart = 50; apart <= 120; apart += 10) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(apart) });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await expect.poll(() => p.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1.5);
+
+      // Zoomed in, a drag from the left edge looks around instead of going back to the list.
+      await expect(p.locator("[data-edge-strip]")).toHaveCount(0);
+      const url = p.url();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 10, y, id: 0 }] });
+      for (let x = 30; x <= 150; x += 20) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y, id: 0 }] });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await p.waitForTimeout(300);
+      expect(p.url()).toBe(url);
+    } finally {
+      await phone.close();
+    }
   });
 
   test("compose explains sending is disabled", async () => {

@@ -1,0 +1,21 @@
+From: Shop <shop@example.com>
+To: me@example.test
+Subject: wide offers
+Date: Sat, 05 Dec 2026 11:00:00 +0000
+Message-ID: <w1@example.com>
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<!doctype html><html><head><style>
+#phone { display: none }
+@media (max-width: 480px) { #phone { display: block } }
+</style></head><body>
+<p id="phone">Phone layout</p>
+<table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table width="600" cellpadding="0" cellspacing="0">
+<tr><td colspan="2"><div style="width:100%;min-width:616px;height:120px;background:#c33">Banner</div></td></tr>
+<tr><td width="50%" style="padding:0 16px"><div style="width:260px;height:260px;background:#3c3">Left</div></td>
+<td width="50%" style="padding:0 16px"><div id="right" style="width:260px;height:260px;background:#33c">Right</div></td></tr>
+</table></td></tr></table>
+<p id="last">The end</p>
+</body></html>

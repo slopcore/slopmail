@@ -68,6 +68,23 @@ describe("useEdgeSwipe", () => {
     expect(onSwipe).not.toHaveBeenCalled();
   });
 
+  it("leaves the touch to the browser while zoomed in", () => {
+    vi.stubGlobal("visualViewport", { scale: 2 });
+    try {
+      vi.useFakeTimers();
+      const { onSwipe, w } = setup();
+      wrapper = w;
+      expect(touch("touchstart", 5, 300).defaultPrevented).toBe(false);
+      touch("touchmove", 120, 300);
+      touch("touchend", 120, 300);
+      vi.runAllTimers();
+      expect(onSwipe).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("ignores multi-finger touches and does nothing when disabled", () => {
     const { onSwipe, enabled, w } = setup();
     wrapper = w;
