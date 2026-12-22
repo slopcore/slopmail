@@ -195,6 +195,7 @@ test.describe.serial("slopmail in a real browser", () => {
       // Still laid out for a phone: only the drawing is smaller.
       await expect(mail.locator("#phone")).toBeVisible();
 
+      await expect(p.locator("[data-edge-strip]")).toBeVisible();
       const cdp = await phone.newCDPSession(p);
       const y = Math.round(frame.y + 100);
       const fingers = (apart: number) => [{ x: 195 - apart, y, id: 0 }, { x: 195 + apart, y, id: 1 }];
@@ -204,6 +205,17 @@ test.describe.serial("slopmail in a real browser", () => {
       }
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await expect.poll(() => p.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1.5);
+
+      // Zoomed in, a drag from the left edge looks around instead of going back to the list.
+      await expect(p.locator("[data-edge-strip]")).toHaveCount(0);
+      const url = p.url();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 10, y, id: 0 }] });
+      for (let x = 30; x <= 150; x += 20) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y, id: 0 }] });
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await p.waitForTimeout(300);
+      expect(p.url()).toBe(url);
     } finally {
       await phone.close();
     }

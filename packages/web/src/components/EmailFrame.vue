@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useMedia } from "../composables/useMedia";
 import { clearFit, fitWidth } from "../mail/fitWidth";
+import { EDGE } from "../composables/useEdgeSwipe";
+import { useZoomed } from "../composables/useZoomed";
 import { alwaysLoadImages, imageAllowed, loadImageAllowed } from "../mail/imageAllow";
 import { buildSrcdoc } from "../mail/render";
 import { linksOpenInSafari } from "../platform";
@@ -38,6 +40,7 @@ const srcdoc = computed(() => buildSrcdoc(props.html, { allowRemote: allowRemote
 // Wide mail is shrunk to fit where it can be pinched back up. With a mouse it scrolls sideways instead, because
 // there is no easy way to enlarge it again.
 const touch = useMedia("(pointer: coarse)");
+const zoomed = useZoomed();
 watch(touch, () => fit());
 
 // The frame is as tall as the message, so the page scrolls rather than the frame. Reading its size needs
@@ -97,11 +100,20 @@ async function always() {
       <button type="button" class="quiet" :title="`Always load images from ${sender}`" @click="always">Always load</button>
       <span v-if="failed" role="alert">Couldn't save that.</span>
     </p>
-    <iframe ref="frame" :sandbox="sandbox" :srcdoc="srcdoc" title="Email content" @load="fit"></iframe>
+    <div class="body">
+      <iframe ref="frame" :sandbox="sandbox" :srcdoc="srcdoc" title="Email content" @load="fit"></iframe>
+      <!-- Touches on the iframe never reach the app, so this catches the ones useEdgeSwipe needs. It ignores them
+           while zoomed in, so then the strip would only block the email's links. -->
+      <div v-if="!zoomed" class="edge" data-edge-strip aria-hidden="true" :style="{ inlineSize: `calc(${EDGE}px - var(--safe-left))` }"></div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .remote { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.5rem var(--space); color: var(--text-muted); }
+.body { position: relative; }
+/* Phones only (the same breakpoint as AppShell), and not with a mouse, which would lose text selection there. */
+.edge { display: none; position: absolute; inset-block: 0; left: 0; }
+@media (pointer: coarse) and (max-width: 899.98px) { .edge { display: block; } }
 iframe { display: block; inline-size: 100%; min-block-size: 4rem; border: 0; background: #fff; color-scheme: light; }
 </style>

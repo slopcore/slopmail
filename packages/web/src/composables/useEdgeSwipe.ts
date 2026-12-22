@@ -1,4 +1,5 @@
 import { onBeforeUnmount, onMounted, type Ref } from "vue";
+import { isZoomed } from "./useZoomed";
 
 /** How close to the start edge (px) a touch must begin to count as an edge swipe. */
 export const EDGE = 32;
@@ -13,6 +14,23 @@ function scrollerOf(el: Element | null): Element {
     if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight) return n;
   }
   return document.scrollingElement ?? document.documentElement;
+}
+
+/**
+ * What a tap at this point should click. An email body is an iframe, whose touches never reach this document, so
+ * EmailFrame lays an empty [data-edge-strip] over its edge: a tap there belongs to the email underneath.
+ */
+function tapTarget(x: number, y: number): { click(): void; focus?: (o?: FocusOptions) => void } | null {
+  let el = document.elementFromPoint(x, y);
+  if (el?.matches("[data-edge-strip]")) {
+    const frame = el.parentElement?.querySelector("iframe");
+    const box = frame?.getBoundingClientRect();
+    el = (box && frame?.contentDocument?.elementFromPoint(x - box.left, y - box.top)) ?? null;
+  }
+  // SVG elements (icons) have no click(): use the button or link around them. Not instanceof, which is false for
+  // elements of the email's own document.
+  while (el && typeof (el as HTMLElement).click !== "function") el = el.parentElement;
+  return el as HTMLElement | null;
 }
 
 /**
@@ -32,7 +50,11 @@ export function useEdgeSwipe(enabled: Ref<boolean>, onSwipe: () => void): void {
   function onStart(e: TouchEvent) {
     const t = e.touches[0];
     start = null;
-    if (!enabled.value || e.touches.length !== 1 || !t || t.clientX > EDGE) return;
+    // An open dialog is in front of whatever the swipe would act on.
+    if (!enabled.value || document.querySelector("dialog[open]")) return;
+    // Zoomed in, dragging right from the edge is how you look around.
+    if (isZoomed()) return;
+    if (e.touches.length !== 1 || !t || t.clientX > EDGE) return;
     e.preventDefault();
     start = { x: t.clientX, y: t.clientY, lastY: t.clientY, scroller: null, moved: false, swiped: false };
   }
@@ -64,11 +86,9 @@ export function useEdgeSwipe(enabled: Ref<boolean>, onSwipe: () => void): void {
       return;
     }
     if (s.moved) return;
-    const el = document.elementFromPoint(s.x, s.y);
-    if (el instanceof HTMLElement) {
-      el.focus({ preventScroll: true });
-      el.click();
-    }
+    const el = tapTarget(s.x, s.y);
+    el?.focus?.({ preventScroll: true });
+    el?.click();
   }
 
   onMounted(() => {
