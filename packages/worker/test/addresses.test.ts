@@ -63,7 +63,8 @@ describe("addresses", () => {
     expect(await count()).toBe(before);
     expect(await count("SELECT reviewed AS n FROM addresses WHERE local_part='shop'")).toBe(1);
     await deliver(mail("s9", "Later"), "shop@example.test");
-    expect(await count()).toBe(before);
+    expect(await count()).toBe(before + 1);
+    expect(await count("SELECT count(*) AS n FROM messages WHERE recipient_local='shop' AND trashed_at IS NOT NULL")).toBe(4);
     expect(await count("SELECT dropped_count AS n FROM addresses WHERE local_part='shop'")).toBe(1);
   });
 

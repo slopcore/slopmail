@@ -24,6 +24,11 @@ describe("toFtsQuery", () => {
   it("quotes and prefixes tokens", () => {
     expect(toFtsQuery("amazon order")).toBe('"amazon"* "order"*');
   });
+  it("keeps punctuation inside the quotes, but never a quote", () => {
+    expect(toFtsQuery("acme/api src/users.ts")).toBe('"acme/api"* "src/users.ts"*');
+    expect(toFtsQuery('a"b OR "c"')).toBe('"a b"* "OR"* "c"*');
+    expect(toFtsQuery("acme / api")).toBe('"acme"* "api"*');
+  });
   it("returns null when nothing remains", () => {
     expect(toFtsQuery('"')).toBeNull();
     expect(toFtsQuery("*")).toBeNull();
@@ -43,6 +48,14 @@ describe("GET /api/search", () => {
     expect((await search("cafe")).body.threads).toHaveLength(1);
     const to = await search("carol@example");
     expect(to.body.threads.map((t: any) => t.subject)).toEqual(["Hello plain"]);
+  });
+
+  it("finds words joined by punctuation", async () => {
+    await deliver("Message-ID: <s1@x>\r\nFrom: ci@x.example\r\nTo: me@example.test\r\nSubject: [acme/api] Run failed\r\n\r\nat getUser (src/users.ts:42:11)\r\n", "me@example.test");
+    for (const q of ["acme/api", "[acme/ap", "src/users.ts", "src/users.ts:42", "(src/users.ts:42:11)"]) {
+      expect((await search(q)).body.threads.map((t: any) => t.subject), q).toEqual(["[acme/api] Run failed"]);
+    }
+    expect((await search("api/acme")).body.threads).toEqual([]);
   });
 
   it("empty query gives empty threads", async () => {

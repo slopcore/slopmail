@@ -143,9 +143,14 @@ describe("buildSrcdoc", () => {
 
 describe("textToHtml", () => {
   it("escapes, linkifies and keeps line breaks", () => {
-    expect(textToHtml("<b>hi</b> https://x.example")).toBe(
+    expect(textToHtml("<b>hi</b> https://x.example")).toContain(
       '&lt;b&gt;hi&lt;/b&gt; <a href="https://x.example" target="_blank" rel="noopener noreferrer">https://x.example</a>');
-    expect(textToHtml("a\nb")).toBe("a<br>b");
+    expect(textToHtml("a\r\nb")).toContain(">a\nb</div>");
+  });
+  it("keeps indentation, in a fixed-width font", () => {
+    const html = textToHtml("Error\n  at getUser");
+    expect(html).toContain("Error\n  at getUser");
+    expect(html).toMatch(/^<div style="white-space:pre-wrap;[^"]*monospace[^"]*">/);
   });
 });
 

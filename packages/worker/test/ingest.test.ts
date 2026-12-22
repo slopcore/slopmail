@@ -69,12 +69,18 @@ describe("handleEmail", () => {
     expect(a[0].reviewed).toBe(0);
   });
 
-  it("delete rule drops silently without reject", async () => {
+  it("delete rule files mail in Trash, quietly, and it can be restored", async () => {
     await env.DB.exec("INSERT INTO addresses (local_part, first_seen, action) VALUES ('spam', 1, 'delete')");
     const msg = fakeEmail(fx("plain.eml"), "spam@example.test");
     await deliver(msg);
-    expect(await rows("SELECT * FROM messages")).toHaveLength(0);
-    expect(await r2Keys()).toEqual([]);
+    const m = await rows("SELECT * FROM messages");
+    expect(m).toHaveLength(1);
+    expect(m[0].trashed_at).toBe(m[0].received_at);
+    expect(m[0]).toMatchObject({ read: 1, spam: 0, spam_check: "off", in_inbox: 1 }); // in_inbox: where a restore puts it
+    expect(await r2Keys()).toEqual([m[0].r2_key]);
+    expect(notifyAll).not.toHaveBeenCalled();
+    expect(logos.cacheLogo).not.toHaveBeenCalled();
+    expect(await rows("SELECT * FROM spam_senders")).toEqual([]);
     expect((await rows("SELECT dropped_count FROM addresses WHERE local_part='spam'"))[0].dropped_count).toBe(1);
     expect(msg.setReject).not.toHaveBeenCalled();
   });
@@ -105,6 +111,22 @@ describe("handleEmail", () => {
     const m = await rows("SELECT message_id, thread_id FROM messages");
     expect(m).toHaveLength(2);
     expect(m[0].thread_id).toBe(m[1].thread_id);
+  });
+
+  it("threads replies to a message that never arrived, and that message when it comes late", async () => {
+    const root = "acme/api/pull/482@github.com";
+    const gh = (id: string, extra: string[]) =>
+      fakeEmail([`Message-ID: <${id}>`, "From: notifications@github.com", "To: me@example.test", "Subject: PR", ...extra, "", "hi", ""].join("\r\n"));
+    const reply = [`In-Reply-To: <${root}>`, `References: <${root}>`];
+    await deliver(gh("c1@github.com", reply));
+    await deliver(gh("c2@github.com", reply));
+    await deliver(gh(root, []));
+    await deliver(gh("other@github.com", ["In-Reply-To: <acme/api/pull/9@github.com>"]));
+    const m = await rows("SELECT message_id, thread_id FROM messages");
+    const thread = (id: string) => m.find((x) => x.message_id === id).thread_id;
+    expect(thread("c2@github.com")).toBe(thread("c1@github.com"));
+    expect(thread(root)).toBe(thread("c1@github.com"));
+    expect(thread("other@github.com")).not.toBe(thread(root));
   });
 
   it("ignores duplicate delivery to the same address", async () => {

@@ -13,6 +13,8 @@ export interface StoreArgs {
   threadId: string;
   parsed: ParsedIndex;
   inInbox: boolean;
+  /** Filed straight to Trash by an auto-delete rule: already read, so it doesn't add to Trash's unread count. */
+  trashed?: boolean;
   spam?: { spam: boolean; score: number | null; check: SpamCheck };
 }
 
@@ -23,8 +25,8 @@ export function insertMessageStmts(env: Env, a: StoreArgs): D1PreparedStatement[
   return [
     env.DB.prepare(
       `INSERT INTO messages (id, fts_rowid, r2_key, direction, received_at, size, from_addr, from_name, to_addrs, cc_addrs, subject, snippet,
-        message_id, in_reply_to, thread_id, recipient_local, read, in_inbox, archived, has_attachments, auth_results, spam, spam_score, spam_check, spam_at)
-       VALUES (?, (SELECT COALESCE(MAX(fts_rowid), 0) + 1 FROM messages), ?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?, ?, ?, ?)`,
+        message_id, in_reply_to, thread_id, recipient_local, read, in_inbox, archived, has_attachments, auth_results, spam, spam_score, spam_check, spam_at, trashed_at)
+       VALUES (?, (SELECT COALESCE(MAX(fts_rowid), 0) + 1 FROM messages), ?, 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       a.id,
       a.key,
@@ -40,6 +42,7 @@ export function insertMessageStmts(env: Env, a: StoreArgs): D1PreparedStatement[
       p.inReplyTo,
       a.threadId,
       a.local,
+      a.trashed ? 1 : 0,
       a.inInbox ? 1 : 0,
       p.hasAttachments ? 1 : 0,
       JSON.stringify(p.auth),
@@ -47,6 +50,7 @@ export function insertMessageStmts(env: Env, a: StoreArgs): D1PreparedStatement[
       spam.score,
       spam.check,
       spam.spam ? a.now : null,
+      a.trashed ? a.now : null,
     ),
     env.DB.prepare(
       "INSERT INTO messages_fts (rowid, message_id, from_text, to_text, subject, body) VALUES ((SELECT fts_rowid FROM messages WHERE id = ?1), ?1, ?2, ?3, ?4, ?5)",

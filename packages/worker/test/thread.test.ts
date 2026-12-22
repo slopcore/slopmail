@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resolveThreadId } from "../src/ingest/thread";
+import { resolveThreadId, siblingSql } from "../src/ingest/thread";
 
 async function seed(id: string, mid: string, thread: string, at: number) {
   await env.DB.prepare(
@@ -28,6 +28,10 @@ describe("resolveThreadId", () => {
   it("returns fresh ULID when nothing matches", async () => {
     const t = await resolveThreadId(env.DB, { inReplyTo: "nope", references: [] });
     expect(t).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+  });
+  it("looks up replies to a missing message through an index", async () => {
+    const plan = await env.DB.prepare(`EXPLAIN QUERY PLAN ${siblingSql(2)}`).bind("a", "b").all<{ detail: string }>();
+    expect(plan.results.map((r) => r.detail).join("\n")).toContain("messages_in_reply_to");
   });
   it("handles empty/null/duplicate ids and >20 ids", async () => {
     await seed("1", "m1", "T1", 10);

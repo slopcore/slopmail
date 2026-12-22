@@ -192,11 +192,13 @@ mail.
 3. Look up the recipient local-part in `addresses`:
    - Unknown address: insert it with `reviewed=0`. The message goes to the
      inbox and the UI flags "new address".
-   - `delete`: do not keep the message. Delete the R2 object, increment
-     `dropped_count`, and accept it silently rather than bouncing.
+   - `delete`: file the message straight in Trash (read, no notification, no
+     spam check) and increment `dropped_count`. It can be restored until the
+     30-day purge.
    - `tag`: apply the tag. Tagged mail never lands in the inbox (see Views).
-4. Assign `thread_id` from `In-Reply-To`/`References`, falling back to a new
-   thread.
+4. Assign `thread_id` from `In-Reply-To`/`References`, then from other
+   messages replying to the same one (it may never have arrived here), falling
+   back to a new thread.
 5. Insert the D1 rows, then fire Web Push via `ctx.waitUntil`.
 
 Mail to the bare domain and to every local-part is caught (catch-all).

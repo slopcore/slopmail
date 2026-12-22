@@ -152,6 +152,10 @@ export function buildSrcdoc(sanitizedHtml: string, opts: { allowRemote: boolean;
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+// Plain text has no layout of its own but its spacing: logs, stack traces and tables need a fixed-width font and their
+// indentation. Long lines still wrap.
+const TEXT_STYLE = "white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px";
+
 export function textToHtml(text: string): string {
   const re = /https?:\/\/[^\s<>"']+/g;
   let out = "";
@@ -165,5 +169,5 @@ export function textToHtml(text: string): string {
     last = m.index! + url.length;
   }
   out += esc(text.slice(last));
-  return out.replace(/\r?\n/g, "<br>");
+  return `<div style="${TEXT_STYLE}">${out.replace(/\r\n?/g, "\n")}</div>`;
 }

@@ -7,7 +7,7 @@ import { HEAD_BYTES, parseForIndex } from "./parse";
 import { getOrCreateRule, normaliseLocal, type AddressRule } from "./rules";
 import { resolveThreadId } from "./thread";
 import { insertMessageStmts } from "./store";
-import { decideSpam } from "../spam/decide";
+import { decideSpam, type SpamDecision } from "../spam/decide";
 import { sendQuotaNotice } from "../spam/notice";
 import { bumpMailboxRevStmt } from "../api/rev";
 import { notifyHub } from "../live/hub";
@@ -33,14 +33,8 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
     rule = { localPart: local, action: "inbox", tagId: null, skipInbox: false, reviewed: false, created: false };
   }
 
-  if (rule.action === "delete") {
-    try {
-      await env.DB.prepare("UPDATE addresses SET dropped_count = dropped_count + 1 WHERE local_part = ?").bind(local).run();
-    } catch {
-      // counter is best-effort; the message is intentionally discarded anyway
-    }
-    return;
-  }
+  // Auto-delete files mail in Trash, where it can be restored until the 30-day purge. It is never discarded here.
+  const trashed = rule.action === "delete";
 
   // Store first: raw bytes hit R2 before anything else that can fail.
   const id = newId();
@@ -63,9 +57,11 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
   }
 
   const p = await parseForIndex(indexBytes, maxBytes, size);
-  const threadId = await resolveThreadId(env.DB, { inReplyTo: p.inReplyTo, references: p.references });
+  const threadId = await resolveThreadId(env.DB, { messageId: p.messageId, inReplyTo: p.inReplyTo, references: p.references });
 
-  const decision = await decideSpam(env, {
+  // Mail on its way to Trash isn't worth a spam check (it uses the daily AI quota).
+  const unchecked: SpamDecision = { spam: false, score: null, check: "off", quotaExhausted: false };
+  const decision = trashed ? unchecked : await decideSpam(env, {
     fromAddr: p.fromAddr,
     fromName: p.fromName,
     recipientLocal: local,
@@ -77,7 +73,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
   });
   const spam = decision.spam;
   const tagIds = new Set<string>();
-  if (!spam) {
+  if (!spam && !trashed) {
     if (rule.action === "tag" && rule.tagId) tagIds.add(rule.tagId);
     // Sender rules are best-effort: a failed lookup must never drop mail.
     try {
@@ -101,9 +97,11 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
     threadId,
     parsed: p,
     inInbox,
+    trashed,
     spam: decision,
   });
-  stmts.push(
+  if (trashed) stmts.push(env.DB.prepare("UPDATE addresses SET dropped_count = dropped_count + 1 WHERE local_part = ?").bind(local));
+  else stmts.push(
     env.DB.prepare(
       "INSERT INTO spam_senders (address, received) VALUES (lower(?), 1) ON CONFLICT(address) DO UPDATE SET received = received + 1",
     ).bind(p.fromAddr),
@@ -126,6 +124,7 @@ export async function handleEmail(message: ForwardableEmailMessage, env: Env, ct
   }
 
   notifyHub(env, ctx);
+  if (trashed) return; // no sender lookup and no notification
 
   // Fetched now rather than when the message is viewed, so the sender can't tell when it was read. Gravatar is only
   // asked when the domain has no logo, so it hears about as few senders as possible.

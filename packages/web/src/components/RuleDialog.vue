@@ -71,7 +71,7 @@ async function submit() {
         </label>
         <p class="note">Tagged mail leaves the inbox and shows under its tag and in All Mail.</p>
       </template>
-      <p v-else>New mail to this address will go to Trash.</p>
+      <p v-else>New mail to this address will go to Trash, without a notification. Trash is deleted after 30 days.</p>
       <label class="check">
         <input v-model="applyToExisting" type="checkbox" name="applyToExisting" />
         <span v-if="existingCount !== null">Also apply to the {{ existingCount }} existing messages?</span>
