@@ -169,7 +169,7 @@ test.describe.serial("slopmail in a real browser", () => {
     await expect(banners).toHaveCount(0);
   });
 
-  test("wide mail is shrunk to fit a phone and can be pinched back up", async ({ browser }) => {
+  test("wide mail is shrunk to fit a phone, and a pinch zooms the mail alone", async ({ browser }) => {
     await deliver("wide.eml");
     const phone = await browser.newContext({ ...devices["iPhone 13"], storageState: await context.storageState() });
     try {
@@ -195,27 +195,54 @@ test.describe.serial("slopmail in a real browser", () => {
       // Still laid out for a phone: only the drawing is smaller.
       await expect(mail.locator("#phone")).toBeVisible();
 
-      await expect(p.locator("[data-edge-strip]")).toBeVisible();
       const cdp = await phone.newCDPSession(p);
+      const touch = (type: string, points: { x: number; y: number }[]) =>
+        cdp.send("Input.dispatchTouchEvent", { type: type as "touchStart", touchPoints: points.map((q, id) => ({ ...q, id })) });
       const y = Math.round(frame.y + 100);
-      const fingers = (apart: number) => [{ x: 195 - apart, y, id: 0 }, { x: 195 + apart, y, id: 1 }];
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(40) });
-      for (let apart = 50; apart <= 120; apart += 10) {
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(apart) });
-      }
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await expect.poll(() => p.evaluate(() => visualViewport!.scale)).toBeGreaterThan(1.5);
+      const fingers = (apart: number) => [{ x: 195 - apart, y }, { x: 195 + apart, y }];
+      const pinch = async (from: number, to: number) => {
+        await touch("touchStart", fingers(from));
+        for (let i = 1; i <= 8; i++) await touch("touchMove", fingers(from + ((to - from) * i) / 8));
+        await touch("touchEnd", []);
+      };
+      const archive = p.getByRole("button", { name: "Archive" });
+      const button = (await archive.boundingBox())!;
+      await pinch(40, 100);
+      await expect.poll(async () => (await iframe.boundingBox())!.width).toBeCloseTo(frame.width * 2.5, 0);
+      expect(await p.evaluate(() => visualViewport!.scale), "the app itself isn't zoomed").toBe(1);
+      expect((await archive.boundingBox())!.width).toBe(button.width);
+      expect(await mail.locator("html").evaluate((el) => el.clientWidth), "same layout").toBe(size.clientWidth);
+      // What was between the fingers still is: (195, y) was 195 across and 100 down the message.
+      const big = (await iframe.boundingBox())!;
+      expect(big.x + 195 * 2.5).toBeCloseTo(195, -1);
+      expect(big.y + 100 * 2.5).toBeCloseTo(y, -1);
 
       // Zoomed in, a drag from the left edge looks around instead of going back to the list.
-      await expect(p.locator("[data-edge-strip]")).toHaveCount(0);
       const url = p.url();
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 10, y, id: 0 }] });
-      for (let x = 30; x <= 150; x += 20) {
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y, id: 0 }] });
-      }
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await touch("touchStart", [{ x: 10, y }]);
+      for (let x = 30; x <= 150; x += 20) await touch("touchMove", [{ x, y }]);
+      await touch("touchEnd", []);
       await p.waitForTimeout(300);
       expect(p.url()).toBe(url);
+      expect((await iframe.boundingBox())!.x).toBeGreaterThan(big.x + 50);
+
+      // Back to normal size, taps still reach the message, and the buttons stay in view at its end.
+      await pinch(120, 30);
+      await expect.poll(async () => (await iframe.boundingBox())!.width).toBe(frame.width);
+      await mail.locator("#last").evaluate((el) => el.scrollIntoView());
+      await expect(archive).toBeInViewport();
+      const link = (await mail.locator("#link").boundingBox())!;
+      const popup = phone.waitForEvent("page");
+      await p.touchscreen.tap(link.x + link.width / 2, link.y + link.height / 2);
+      await expect(await popup).toHaveURL("http://localhost:8787/favicon.svg");
+
+      // Holding a word selects it.
+      const last2 = (await mail.locator("#last").boundingBox())!;
+      const word = { x: last2.x + 10, y: last2.y + last2.height / 2 };
+      await touch("touchStart", [word]);
+      await p.waitForTimeout(700);
+      await touch("touchEnd", []);
+      expect(await mail.locator("html").evaluate((el) => el.ownerDocument.getSelection()!.toString().trim())).toBe("The");
     } finally {
       await phone.close();
     }

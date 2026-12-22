@@ -148,7 +148,7 @@ describe("useEdgeSwipe", () => {
     const body = document.createElement("div");
     const frame = document.createElement("iframe");
     const strip = document.createElement("div");
-    strip.setAttribute("data-edge-strip", "");
+    strip.setAttribute("data-touch-layer", "");
     body.append(frame, strip);
     document.body.append(body);
     const link = { click: vi.fn() };

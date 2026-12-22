@@ -17,5 +17,7 @@ Content-Type: text/html; charset=utf-8
 <tr><td width="50%" style="padding:0 16px"><div style="width:260px;height:260px;background:#3c3">Left</div></td>
 <td width="50%" style="padding:0 16px"><div id="right" style="width:260px;height:260px;background:#33c">Right</div></td></tr>
 </table></td></tr></table>
+<div style="height:1500px"></div>
+<p><a id="link" href="http://localhost:8787/favicon.svg">Shop now</a></p>
 <p id="last">The end</p>
 </body></html>

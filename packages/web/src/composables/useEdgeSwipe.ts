@@ -1,5 +1,4 @@
 import { onBeforeUnmount, onMounted, type Ref } from "vue";
-import { isZoomed } from "./useZoomed";
 
 /** How close to the start edge (px) a touch must begin to count as an edge swipe. */
 export const EDGE = 32;
@@ -8,7 +7,8 @@ export const DISTANCE = 48;
 /** Movement (px) under which an edge touch counts as a tap. */
 const TAP = 10;
 
-function scrollerOf(el: Element | null): Element {
+/** The nearest ancestor (or el itself) that scrolls up and down. */
+export function scrollerOf(el: Element | null): Element {
   for (let n = el; n && n !== document.body; n = n.parentElement) {
     const oy = getComputedStyle(n).overflowY;
     if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight) return n;
@@ -18,19 +18,28 @@ function scrollerOf(el: Element | null): Element {
 
 /**
  * What a tap at this point should click. An email body is an iframe, whose touches never reach this document, so
- * EmailFrame lays an empty [data-edge-strip] over its edge: a tap there belongs to the email underneath.
+ * EmailFrame lays an empty [data-touch-layer] over it: a tap there belongs to the email underneath.
  */
 function tapTarget(x: number, y: number): { click(): void; focus?: (o?: FocusOptions) => void } | null {
   let el = document.elementFromPoint(x, y);
-  if (el?.matches("[data-edge-strip]")) {
+  if (el?.matches("[data-touch-layer]")) {
     const frame = el.parentElement?.querySelector("iframe");
     const box = frame?.getBoundingClientRect();
-    el = (box && frame?.contentDocument?.elementFromPoint(x - box.left, y - box.top)) ?? null;
+    // A zoomed email is drawn larger than it is laid out.
+    const zoom = (box && frame && box.width / frame.offsetWidth) || 1;
+    el = (box && frame?.contentDocument?.elementFromPoint((x - box.left) / zoom, (y - box.top) / zoom)) ?? null;
   }
   // SVG elements (icons) have no click(): use the button or link around them. Not instanceof, which is false for
   // elements of the email's own document.
   while (el && typeof (el as HTMLElement).click !== "function") el = el.parentElement;
   return el as HTMLElement | null;
+}
+
+/** Does what a tap at this point would: focuses and clicks what is there, inside an email too. */
+export function clickAt(x: number, y: number): void {
+  const el = tapTarget(x, y);
+  el?.focus?.({ preventScroll: true });
+  el?.click();
 }
 
 /**
@@ -52,8 +61,9 @@ export function useEdgeSwipe(enabled: Ref<boolean>, onSwipe: () => void): void {
     start = null;
     // An open dialog is in front of whatever the swipe would act on.
     if (!enabled.value || document.querySelector("dialog[open]")) return;
-    // Zoomed in, dragging right from the edge is how you look around.
-    if (isZoomed()) return;
+    // Zoomed in, dragging right from the edge is how you look around: the page, or one email.
+    if ((window.visualViewport?.scale ?? 1) > 1.01) return;
+    if (e.target instanceof Element && e.target.closest("[data-zoomed]")) return;
     if (e.touches.length !== 1 || !t || t.clientX > EDGE) return;
     e.preventDefault();
     start = { x: t.clientX, y: t.clientY, lastY: t.clientY, scroller: null, moved: false, swiped: false };
@@ -86,9 +96,7 @@ export function useEdgeSwipe(enabled: Ref<boolean>, onSwipe: () => void): void {
       return;
     }
     if (s.moved) return;
-    const el = tapTarget(s.x, s.y);
-    el?.focus?.({ preventScroll: true });
-    el?.click();
+    clickAt(s.x, s.y);
   }
 
   onMounted(() => {

@@ -290,7 +290,8 @@ h1 { font-size: clamp(0.9rem, 0.8rem + 0.4vw, 1.15rem); line-height: 1.6; margin
 /* The heading is focused in code when a thread opens (so screen readers announce it), never by Tab.
    Browsers still treat that as :focus-visible after a key press, so don't draw a ring on it at all. */
 h1:focus, h1:focus-visible { outline: none; }
-.toolbar { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; margin-block-end: 0.75rem; }
+/* Stays in view while the mail scrolls under it, so it's opaque and as wide as the pane. */
+.thread > .toolbar { position: sticky; inset-block-start: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; margin: 0 0 0.5rem; padding: 0.25rem var(--space); background: var(--bg); }
 .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: -0.25rem 0 0.75rem; padding: 0; }
 .chip { display: inline-flex; align-items: center; gap: 0.25rem; border: 1px solid currentColor; color: var(--accent-2); padding: 0 0.25rem 0 0.5rem; }
 /* Small remove button, full-size hit area. */
