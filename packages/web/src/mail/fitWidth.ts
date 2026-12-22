@@ -1,4 +1,4 @@
-/** Smallest scale used. Safari and Chrome pinch-zoom up to 5x, so a message shrunk this far can still be read. */
+/** Smallest scale used. Email can be pinched up to 5x (useEmailTouch), so a message shrunk this far can still be read. */
 const MIN_SCALE = 0.25;
 
 /** Undoes fitWidth. The sanitizer drops the sender's <html> and <body> attributes, so these inline styles are only ours. */

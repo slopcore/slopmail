@@ -83,6 +83,8 @@ See `docs/supply-chain.md`. In short: `.npmrc` sets `min-release-age=7`, `save-e
   popover drawer, opened by the menu button or a swipe from the left edge on mailbox lists, Settings and Search.
   In an open message the same swipe goes back to the list
   (`src/composables/useEdgeSwipe.ts`).
+- On touch screens a see-through layer covers each email body and handles pinch (zooms that email only), taps and
+  hold to select (`src/composables/useEmailTouch.ts`). iOS delivers no touch events from inside the email's frame.
 - Icons are inline SVG line icons (`src/components/NavIcon.vue`); there is no icon library.
 - The CSP (`public/_headers`) forbids inline scripts: anything that must run before first render goes at
   the top of `src/main.ts`.

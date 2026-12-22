@@ -2,8 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useMedia } from "../composables/useMedia";
 import { clearFit, fitWidth } from "../mail/fitWidth";
-import { EDGE } from "../composables/useEdgeSwipe";
-import { useZoomed } from "../composables/useZoomed";
+import { useEmailTouch } from "../composables/useEmailTouch";
 import { alwaysLoadImages, imageAllowed, loadImageAllowed } from "../mail/imageAllow";
 import { buildSrcdoc } from "../mail/render";
 import { linksOpenInSafari } from "../platform";
@@ -40,12 +39,19 @@ const srcdoc = computed(() => buildSrcdoc(props.html, { allowRemote: allowRemote
 // Wide mail is shrunk to fit where it can be pinched back up. With a mouse it scrolls sideways instead, because
 // there is no easy way to enlarge it again.
 const touch = useMedia("(pointer: coarse)");
-const zoomed = useZoomed();
-watch(touch, () => fit());
+watch(touch, () => {
+  reset();
+  fit();
+});
 
 // The frame is as tall as the message, so the page scrolls rather than the frame. Reading its size needs
 // allow-same-origin; without allow-scripts nothing in the message can run.
 const frame = ref<HTMLIFrameElement | null>(null);
+const box = ref<HTMLElement | null>(null);
+/** The message's height at normal size. */
+const height = ref(0);
+const { zoom, selecting, reset, on } = useEmailTouch(box, frame);
+watch(() => props.html, reset);
 let observer: ResizeObserver | undefined;
 onBeforeUnmount(() => observer?.disconnect());
 
@@ -66,10 +72,11 @@ function fit() {
   let changes = 100;
   let last = 0;
   observer = new ResizeObserver(() => {
-    const height = touch.value ? fitWidth(doc) : naturalHeight(doc);
-    if (height === last || changes-- <= 0) return;
-    last = height;
-    el.style.height = `${height}px`;
+    const now = touch.value ? fitWidth(doc) : naturalHeight(doc);
+    if (now === last || changes-- <= 0) return;
+    last = now;
+    height.value = now;
+    el.style.height = `${now}px`;
   });
   observer.observe(doc.documentElement);
   observer.observe(doc.body);
@@ -100,20 +107,26 @@ async function always() {
       <button type="button" class="quiet" :title="`Always load images from ${sender}`" @click="always">Always load</button>
       <span v-if="failed" role="alert">Couldn't save that.</span>
     </p>
-    <div class="body">
-      <iframe ref="frame" :sandbox="sandbox" :srcdoc="srcdoc" title="Email content" @load="fit"></iframe>
-      <!-- Touches on the iframe never reach the app, so this catches the ones useEdgeSwipe needs. It ignores them
-           while zoomed in, so then the strip would only block the email's links. -->
-      <div v-if="!zoomed" class="edge" data-edge-strip aria-hidden="true" :style="{ inlineSize: `calc(${EDGE}px - var(--safe-left))` }"></div>
+    <div ref="box" class="body" :data-zoomed="zoom > 1 || null">
+      <div class="page" :style="zoom > 1 ? { inlineSize: `${zoom * 100}%`, blockSize: `${height * zoom}px` } : undefined">
+        <iframe ref="frame" :sandbox="sandbox" :srcdoc="srcdoc" title="Email content" :style="zoom > 1 ? { transform: `scale(${zoom})` } : undefined" @load="fit"></iframe>
+        <!-- Touches on the iframe never reach the app: this takes them, for useEmailTouch and useEdgeSwipe. -->
+        <div v-if="touch" class="layer" :class="{ aside: selecting }" data-touch-layer aria-hidden="true" v-on="on" @contextmenu.prevent></div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
 .remote { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.5rem var(--space); color: var(--text-muted); }
-.body { position: relative; }
-/* Phones only (the same breakpoint as AppShell), and not with a mouse, which would lose text selection there. */
-.edge { display: none; position: absolute; inset-block: 0; left: 0; }
-@media (pointer: coarse) and (max-width: 899.98px) { .edge { display: block; } }
+/* Zoomed: .page takes the space of the enlarged email, and .body scrolls it sideways. The iframe keeps its normal
+   size (cqi: that of .body) and is only drawn larger, so zooming never changes the email's layout. */
+.body { container-type: inline-size; }
+.body[data-zoomed] { overflow: auto hidden; overscroll-behavior-x: contain; }
+.page { position: relative; }
+.body[data-zoomed] iframe { inline-size: 100cqi; transform-origin: 0 0; }
+/* Scrolls as usual; pinching is ours. */
+.layer { position: absolute; inset: 0; touch-action: pan-x pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.layer.aside { pointer-events: none; }
 iframe { display: block; inline-size: 100%; min-block-size: 4rem; border: 0; background: #fff; color-scheme: light; }
 </style>
