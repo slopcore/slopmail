@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { useMedia } from "../composables/useMedia";
+import { clearFit, fitWidth } from "../mail/fitWidth";
 import { alwaysLoadImages, imageAllowed, loadImageAllowed } from "../mail/imageAllow";
 import { buildSrcdoc } from "../mail/render";
 import { linksOpenInSafari } from "../platform";
@@ -33,31 +35,43 @@ const sandbox = "allow-same-origin allow-popups allow-popups-to-escape-sandbox" 
   (safariLinks ? " allow-top-navigation-by-user-activation" : "");
 const srcdoc = computed(() => buildSrcdoc(props.html, { allowRemote: allowRemote.value, safariLinks }));
 
+// Wide mail is shrunk to fit where it can be pinched back up. With a mouse it scrolls sideways instead, because
+// there is no easy way to enlarge it again.
+const touch = useMedia("(pointer: coarse)");
+watch(touch, () => fit());
+
 // The frame is as tall as the message, so the page scrolls rather than the frame. Reading its size needs
 // allow-same-origin; without allow-scripts nothing in the message can run.
 const frame = ref<HTMLIFrameElement | null>(null);
 let observer: ResizeObserver | undefined;
 onBeforeUnmount(() => observer?.disconnect());
 
+function naturalHeight(doc: Document): number {
+  const root = doc.documentElement;
+  // A sideways scrollbar, where it takes up space, must not cover the last line.
+  const bar = root.scrollWidth > root.clientWidth ? (doc.defaultView?.innerHeight ?? 0) - root.clientHeight : 0;
+  return Math.ceil(Math.max(root.getBoundingClientRect().height, doc.body.scrollHeight)) + bar;
+}
+
 function fit() {
   observer?.disconnect();
   const el = frame.value;
   const doc = el?.contentDocument;
   if (!el || !doc?.body || typeof ResizeObserver === "undefined") return;
+  if (!touch.value) clearFit(doc);
   // Bounded: mail sized in viewport units would otherwise grow the frame for ever.
   let changes = 100;
   let last = 0;
   observer = new ResizeObserver(() => {
-    const root = doc.documentElement;
-    // A sideways scrollbar, where it takes up space, must not cover the last line.
-    const bar = root.scrollWidth > root.clientWidth ? (doc.defaultView?.innerHeight ?? 0) - root.clientHeight : 0;
-    const height = Math.ceil(Math.max(root.getBoundingClientRect().height, doc.body.scrollHeight)) + bar;
+    const height = touch.value ? fitWidth(doc) : naturalHeight(doc);
     if (height === last || changes-- <= 0) return;
     last = height;
     el.style.height = `${height}px`;
   });
   observer.observe(doc.documentElement);
   observer.observe(doc.body);
+  // An image can load wider than the frame without changing the height of the message.
+  for (const img of doc.images) observer.observe(img);
 }
 
 async function always() {
