@@ -1,6 +1,9 @@
 /* slopmail service worker: plain JS, no imports. */
 const VERSION = "__SW_VERSION__"; // replaced at build time by the sw-assets Vite plugin
 const CACHE = "slopmail-shell-" + VERSION;
+// Where a notification tap leaves its destination for the page. Keep both names in step with src/swNavigate.ts.
+const NAV_CACHE = "slopmail-nav";
+const NAV_KEY = "/__pending-navigation";
 
 function cacheable(res, allowHtml) {
   if (!res || res.status !== 200 || res.redirected) return false;
@@ -44,7 +47,7 @@ self.addEventListener("activate", (event) => {
     (async () => {
       const keys = await caches.keys();
       try {
-        await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+        await Promise.all(keys.filter((k) => k !== CACHE && k !== NAV_CACHE).map((k) => caches.delete(k)));
       } catch {
         // never block activation
       }
@@ -173,18 +176,35 @@ function safeUrl(u) {
   return typeof u === "string" && u.startsWith("/") && !u.startsWith("//") && !u.startsWith("/\\") ? u : "/";
 }
 
+/** Best effort, and never holds up opening the app for long. */
+async function rememberTap(tap) {
+  const save = (async () => {
+    try {
+      const cache = await caches.open(NAV_CACHE);
+      await cache.put(NAV_KEY, new Response(JSON.stringify(tap)));
+    } catch {
+      // storage unavailable: the message or openWindow still carries the url
+    }
+  })();
+  await Promise.race([save, new Promise((resolve) => setTimeout(resolve, 500))]);
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = safeUrl(event.notification.data && event.notification.data.url);
   event.waitUntil(
     (async () => {
+      // iOS can ignore the url given to openWindow (WebKit bug 263687) and can lose messages to an app it is still
+      // waking or starting (252544), so the page also looks here when it starts or comes back into view.
+      const at = Date.now();
+      await rememberTap({ url, at });
       try {
         const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
         for (const c of all) {
           if ("focus" in c) {
             await c.focus();
             // Not client.navigate(): that reloads the page, bypassing the router's leave guard and losing a draft.
-            c.postMessage({ type: "navigate", url });
+            c.postMessage({ type: "navigate", url, at });
             return;
           }
         }

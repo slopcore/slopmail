@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { NAV_CACHE, NAV_KEY } from "../src/swNavigate";
 
 const src = readFileSync(resolve(__dirname, "../public/sw.js"), "utf8");
 
@@ -150,11 +151,12 @@ describe("sw fetch", () => {
   });
   it("deletes old caches on activate", async () => {
     const env = setup(async () => json({}));
-    env.caches.keys.mockResolvedValue(["slopmail-old", "slopmail-shell-v1"]);
+    env.caches.keys.mockResolvedValue(["slopmail-old", "slopmail-shell-v1", NAV_CACHE]);
     let p: Promise<unknown> = Promise.resolve();
     env.listeners.activate!({ waitUntil: (x: Promise<unknown>) => (p = x) });
     await p;
     expect(env.caches.delete).toHaveBeenCalledWith("slopmail-old");
+    expect(env.caches.delete).not.toHaveBeenCalledWith(NAV_CACHE);
   });
 });
 
@@ -246,9 +248,31 @@ describe("sw hardening", () => {
     const env = setup(async () => json({}), { clients: [c] });
     await click(env, "/thread/t1");
     expect(c.focus).toHaveBeenCalled();
-    expect(c.postMessage).toHaveBeenCalledWith({ type: "navigate", url: "/thread/t1" });
+    expect(c.postMessage).toHaveBeenCalledWith({ type: "navigate", url: "/thread/t1", at: expect.any(Number) });
     expect(c.navigate).not.toHaveBeenCalled();
     expect(env.self.clients.openWindow).not.toHaveBeenCalled();
+  });
+  it("saves the tapped url before focusing or opening the app", async () => {
+    const order: string[] = [];
+    const c = { focus: vi.fn(async () => void order.push("focus")), postMessage: vi.fn() };
+    for (const clients of [[c], []]) {
+      order.length = 0;
+      const env = setup(async () => json({}), { clients });
+      env.cachePut.mockImplementation(async () => void order.push("save"));
+      env.self.clients.openWindow.mockImplementation(async () => void order.push("open"));
+      await click(env, "/thread/t1");
+      expect(order).toEqual(["save", clients.length ? "focus" : "open"]);
+      expect(env.caches.open).toHaveBeenCalledWith(NAV_CACHE);
+      const [key, saved] = env.cachePut.mock.calls[0]!;
+      expect(key).toBe(NAV_KEY);
+      expect(await saved.json()).toEqual({ url: "/thread/t1", at: expect.any(Number) });
+    }
+  });
+  it("still opens the app when the tapped url can't be saved", async () => {
+    const env = setup(async () => json({}));
+    env.caches.open.mockRejectedValue(new Error("no storage"));
+    await click(env, "/thread/t1");
+    expect(env.self.clients.openWindow).toHaveBeenCalledWith("/thread/t1");
   });
   it("falls back to openWindow when postMessage throws", async () => {
     const c = { focus: vi.fn(async () => {}), postMessage: vi.fn(() => { throw new Error("no"); }) };

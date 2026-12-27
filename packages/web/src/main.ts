@@ -3,7 +3,7 @@ import App from "./App.vue";
 import { onUnauthorized } from "./api/client";
 import { createAppRouter } from "./router";
 import { clearSession } from "./session";
-import { handleSwMessage } from "./swNavigate";
+import { handleSwMessage, watchPendingTaps } from "./swNavigate";
 import { initTheme } from "./theme";
 import "./styles/tokens.css";
 import "./styles/base.css";
@@ -27,6 +27,7 @@ createApp(App).use(router).mount("#app");
 // Notification taps arrive here so the router (and its leave guard) handles them, not a page reload.
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => handleSwMessage(router, e.data));
+  watchPendingTaps(router);
 }
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
