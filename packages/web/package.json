@@ -10,7 +10,7 @@
     "e2e": "playwright test -c e2e/playwright.config.ts"
   },
   "dependencies": {
-    "dompurify": "^3.0.0",
+    "dompurify": "^3.5.2",
     "postal-mime": "^4.2.1",
     "ulid": "^3.0.0",
     "vue": "^3.5.0",
