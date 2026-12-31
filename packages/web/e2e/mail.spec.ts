@@ -248,6 +248,20 @@ test.describe.serial("slopmail in a real browser", () => {
     }
   });
 
+  test("the mouse wheel over an email scrolls the page, not the email", async () => {
+    await deliver("tall.eml");
+    await page.goto("/view/inbox");
+    await page.getByText("tall newsletter", { exact: true }).first().click();
+    const iframe = page.locator('iframe[title="Email content"]');
+    const root = page.frameLocator('iframe[title="Email content"]').locator("html");
+    await expect.poll(async () => (await iframe.boundingBox())!.height).toBeGreaterThan(2000);
+    expect(await root.evaluate((el) => el.scrollHeight - el.clientHeight), "nothing to scroll inside the email").toBe(0);
+    const before = (await iframe.boundingBox())!;
+    await page.mouse.move(before.x + 100, before.y + 100);
+    await page.mouse.wheel(0, 200);
+    await expect.poll(async () => (await iframe.boundingBox())!.y).toBeCloseTo(before.y - 200, 0);
+  });
+
   test("compose explains sending is disabled", async () => {
     await page.goto("/compose");
     await expect(page.getByRole("alert").filter({ hasText: "Sending isn't set up" })).toBeVisible();

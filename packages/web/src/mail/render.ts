@@ -109,8 +109,10 @@ export function sanitizeEmailHtml(html: string, inline: Map<string, string>): { 
 const BASE_STYLE =
   `:where(html){background:#fff;color:#111;` +
   `font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.5}` +
-  // The frame is sized to its content (EmailFrame), so the content must not take its height from the frame.
-  `html,body{height:auto!important;min-height:0!important}`;
+  // The frame is sized to its content (EmailFrame), so the content must not take its height from the frame, and the
+  // wheel must always reach the page. In a layer because there !important also beats the sender's own !important:
+  // "html,body{height:100%!important}" is common in mail.
+  `@layer{html,body{height:auto!important;min-height:0!important;max-height:none!important;overscroll-behavior:auto!important}}`;
 
 /**
  * `safariLinks` points web links at Safari (see linksOpenInSafari). They navigate the top window because a new
