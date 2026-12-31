@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { clearFit, fitWidth } from "../src/mail/fitWidth";
+import { clearFit, contentHeight, fitWidth } from "../src/mail/fitWidth";
 
 /** A stand-in for layout, which jsdom doesn't do: `content` gives the message's width for a body this wide. */
 function message(frame: number, height: number, content: (body: number) => number): Document {
@@ -12,6 +12,15 @@ function message(frame: number, height: number, content: (body: number) => numbe
   doc.body.style.margin = "0";
   return doc;
 }
+
+describe("contentHeight", () => {
+  it("counts the space above the body when content sticks out below it", () => {
+    const doc = message(400, 1000, () => 400);
+    doc.documentElement.getBoundingClientRect = () => new DOMRect(0, -50, 400, 300);
+    doc.body.getBoundingClientRect = () => new DOMRect(8, -42, 384, 284);
+    expect(contentHeight(doc)).toBe(1008);
+  });
+});
 
 describe("fitWidth", () => {
   it("leaves mail that fits alone", () => {

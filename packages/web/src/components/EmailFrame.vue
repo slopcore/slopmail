@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useMedia } from "../composables/useMedia";
-import { clearFit, fitWidth } from "../mail/fitWidth";
+import { clearFit, contentHeight, fitWidth } from "../mail/fitWidth";
 import { useEmailTouch } from "../composables/useEmailTouch";
 import { alwaysLoadImages, imageAllowed, loadImageAllowed } from "../mail/imageAllow";
 import { buildSrcdoc } from "../mail/render";
@@ -59,7 +59,7 @@ function naturalHeight(doc: Document): number {
   const root = doc.documentElement;
   // A sideways scrollbar, where it takes up space, must not cover the last line.
   const bar = root.scrollWidth > root.clientWidth ? (doc.defaultView?.innerHeight ?? 0) - root.clientHeight : 0;
-  return Math.ceil(Math.max(root.getBoundingClientRect().height, doc.body.scrollHeight)) + bar;
+  return Math.ceil(contentHeight(doc)) + bar;
 }
 
 function fit() {

@@ -7,6 +7,12 @@ export function clearFit(doc: Document): void {
   doc.body.style.cssText = "";
 }
 
+/** The height a message needs. Content can stick out below the body, whose own top margin then counts too. */
+export function contentHeight(doc: Document): number {
+  const root = doc.documentElement.getBoundingClientRect();
+  return Math.max(root.height, doc.body.getBoundingClientRect().top - root.top + doc.body.scrollHeight);
+}
+
 /**
  * Shrinks a message that is wider than its frame until it fits, and returns the height it then needs.
  *
@@ -17,9 +23,8 @@ export function fitWidth(doc: Document): number {
   const root = doc.documentElement;
   const body = doc.body;
   clearFit(doc);
-  const height = () => Math.max(root.getBoundingClientRect().height, body.scrollHeight);
   const available = root.clientWidth;
-  if (!available || root.scrollWidth <= available) return Math.ceil(height());
+  if (!available || root.scrollWidth <= available) return Math.ceil(contentHeight(doc));
 
   const set = (el: HTMLElement, name: string, value: string) => el.style.setProperty(name, value, "important");
   // iPhones enlarge text in blocks wider than the screen, which would undo the shrinking and change the layout.
@@ -42,7 +47,7 @@ export function fitWidth(doc: Document): number {
   }
 
   const scale = available / width;
-  const fitted = Math.ceil(height() * scale);
+  const fitted = Math.ceil(contentHeight(doc) * scale);
   // Scale from the frame's corner, not the body's, so the margins shrink too.
   const at = body.getBoundingClientRect();
   const origin = root.getBoundingClientRect();
