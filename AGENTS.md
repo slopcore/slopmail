@@ -24,6 +24,7 @@ npm test                          # every package + scripts/release tests (what 
 npm test -w packages/web          # one package
 npm run typecheck -w packages/web # each package has typecheck
 npm run e2e -w packages/web       # Playwright against wrangler dev (slow; not in CI)
+npm run test:layout -w packages/web # layout checks in a real browser, mocked API (quick; in CI on PRs)
 npm run build                     # builds the CLI package and its payload
 ```
 

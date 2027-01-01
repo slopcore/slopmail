@@ -34,6 +34,10 @@ jobs:
 
       - run: npm test
 
+      # Layout can't be checked without a real browser. Uses the Chrome already on the runner.
+      - name: Layout tests
+        run: npm run test:layout -w packages/web -- --trace off
+
       # The full release build (web, worker, scheduler, OTA payload, npm-shrinkwrap.json) and the checks
       # on what it packs, so a dependency update that breaks publishing fails here instead of on main.
       - name: Build and check the package
