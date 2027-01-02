@@ -24,6 +24,7 @@ npm test                          # every package + scripts/release tests (what 
 npm test -w packages/web          # one package
 npm run typecheck -w packages/web # each package has typecheck
 npm run e2e -w packages/web       # Playwright against wrangler dev (slow; not in CI)
+npm run test:layout -w packages/web # layout checks in a real browser, mocked API (quick; in CI on PRs)
 npm run build                     # builds the CLI package and its payload
 ```
 
@@ -83,6 +84,8 @@ See `docs/supply-chain.md`. In short: `.npmrc` sets `min-release-age=7`, `save-e
   popover drawer, opened by the menu button or a swipe from the left edge on mailbox lists, Settings and Search.
   In an open message the same swipe goes back to the list
   (`src/composables/useEdgeSwipe.ts`).
+- An open message's buttons sit above the part that scrolls (`.scroll` in `ThreadView.vue`). Don't make them `position: sticky`
+  inside it: on iOS they sometimes scrolled away. `e2e/sticky.layout.ts` checks this.
 - On touch screens a see-through layer covers each email body and handles pinch (zooms that email only), taps and
   hold to select (`src/composables/useEmailTouch.ts`). iOS delivers no touch events from inside the email's frame.
 - Icons are inline SVG line icons (`src/components/NavIcon.vue`); there is no icon library.

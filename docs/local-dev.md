@@ -64,6 +64,7 @@ Change the `to=` address (and `To:`) to try the new-address banner. To replay a 
 ```sh
 npm test -w packages/web          # unit tests
 npm run typecheck -w packages/web
+npm run test:layout -w packages/web # layout in a real browser, e.g. the mail buttons staying in view (mocked API)
 npm run e2e -w packages/web       # Playwright against its own wrangler dev; stop `npm run dev` first
 ```
 

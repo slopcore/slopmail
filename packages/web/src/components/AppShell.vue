@@ -432,6 +432,11 @@ function search() {
   flex-direction: column;
   padding-block-end: var(--safe-bottom);
 }
+/* An open message scrolls inside itself (ThreadView), down to the bottom edge of the screen. */
+.shell:not(.wide) .main:has(.thread) {
+  scrollbar-gutter: auto;
+  padding-block-end: 0;
+}
 .notice {
   margin: 0;
   padding: 0.5rem 0.75rem;
