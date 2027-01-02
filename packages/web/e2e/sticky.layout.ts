@@ -35,12 +35,25 @@ async function openMail(page: Page) {
   await expect.poll(async () => (await page.locator('iframe[title="Email content"]').boundingBox())?.height).toBeGreaterThan(3000);
 }
 
+/**
+ * Chromium never showed the bug this guards against: on iPhones, sticky buttons inside the scrolling part sometimes
+ * scrolled away with the mail. So also check that whatever scrolls the mail doesn't contain the buttons.
+ */
+async function expectButtonsOutsideScroller(page: Page) {
+  const inside = await page.locator('iframe[title="Email content"]').evaluate((frame) => {
+    const bar = document.querySelector('[aria-label="Conversation actions"]');
+    for (let el = frame.parentElement; el; el = el.parentElement) if (el.scrollTop > 0) return el.contains(bar);
+    return null;
+  });
+  expect(inside, "the buttons are outside the part that scrolls").toBe(false);
+}
+
 /** Scrolls with the wheel over the email, and checks the buttons sit right under the app's header and can be clicked. */
 async function expectButtonsStay(page: Page) {
   const iframe = page.locator('iframe[title="Email content"]');
   const { width, height } = page.viewportSize()!;
-  await page.mouse.move(width - 150, height - 200);
   for (const by of [600, 1200]) {
+    await page.mouse.move(width - 150, height - 200); // back over the email, after the clicks below
     const before = (await iframe.boundingBox())!.y;
     await page.mouse.wheel(0, by);
     await expect.poll(async () => (await iframe.boundingBox())!.y, "the mail scrolled").toBeCloseTo(before - by, 0);
@@ -52,6 +65,7 @@ async function expectButtonsStay(page: Page) {
       await page.locator(".thread").getByLabel(name, { exact: true }).click({ trial: true, timeout: 2000 });
     }
   }
+  await expectButtonsOutsideScroller(page);
 }
 
 test.describe("phone", () => {

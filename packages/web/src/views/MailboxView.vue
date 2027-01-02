@@ -493,15 +493,17 @@ async function refresh() {
 </template>
 
 <style scoped>
-/* Narrow: list or reader (the page scrolls). Wide (>= 900px, same breakpoint as AppShell): list and reader
-   side by side, filling the rest of the screen, each pane scrolling on its own. */
+/* Narrow: list (the page scrolls) or reader (fills the screen; the mail scrolls inside it). Wide (>= 900px, same
+   breakpoint as AppShell): list and reader side by side, filling the rest of the screen, each scrolling on its own. */
 .mailbox { display: grid; grid-template-columns: minmax(0, 1fr); }
 .list { container: messages / inline-size; }
 .divider { display: none; }
 .reader { display: none; }
 .reading .list { display: none; }
-.reading .reader { display: block; }
+.reading .reader { display: flex; flex-direction: column; min-block-size: 0; }
 @media not (min-width: 900px) {
+  /* The minimum is for a phone on its side with a notice showing: then the page scrolls too. */
+  .mailbox.reading { flex: 1 1 0; min-block-size: 12rem; grid-template-rows: minmax(0, 1fr); }
   .bar { position: fixed; inset: auto 0.75rem calc(0.75rem + var(--safe-bottom)) 0.75rem; }
   /* Room to scroll the last message clear of the floating actions. */
   .list:has(.selecting) { padding-block-end: 6rem; }
@@ -520,7 +522,7 @@ async function refresh() {
   .divider:hover::before, .dragging .divider::before { border-inline-start-color: var(--accent); }
   .divider:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .divider:focus-visible::before { border-inline-start-color: var(--focus); }
-  .reader, .reading .reader { display: block; overflow-y: auto; overscroll-behavior: none; }
+  .reader, .reading .reader { display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: none; }
 }
 @media (min-width: 1600px) {
   .mailbox { grid-template-columns: var(--list-col, minmax(18rem, 34rem)) 3px minmax(0, 1fr); }

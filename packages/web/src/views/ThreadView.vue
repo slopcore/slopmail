@@ -230,68 +230,72 @@ async function tag(add?: string, remove?: string) {
   <section class="thread" aria-label="Conversation">
     <router-link v-if="!viewParam" class="back btn-link icon-btn" to="/view/inbox" aria-label="Back to inbox" title="Back to inbox"><NavIcon name="back" /></router-link>
     <router-link v-else class="back btn-link icon-btn narrow-only" :to="listPath" aria-label="Back to list" title="Back to list"><NavIcon name="back" /></router-link>
-    <p v-if="status === 'error'" role="alert" class="msg">
-      Couldn't load this conversation. <button type="button" @click="open">Retry</button>
-    </p>
-    <p v-else-if="status === 'loading'" role="status" class="msg">Loading…</p>
-    <template v-else>
-      <h1 ref="heading" tabindex="-1">{{ subject }}</h1>
-      <ul v-if="threadTags.length" class="chips" aria-label="Tags">
-        <li v-for="t in threadTags" :key="t.id" class="chip">
-          {{ t.name }}
-          <button type="button" :aria-label="`Remove tag ${t.name}`" @click="removeChip(t.id)">&times;</button>
-        </li>
-      </ul>
-      <div class="toolbar" role="toolbar" aria-label="Conversation actions">
-        <router-link class="btn-link icon-btn primary" data-action="reply" :to="compose('reply')" aria-label="Reply" title="Reply"><NavIcon name="reply" /></router-link>
-        <router-link class="btn-link icon-btn" data-action="reply-all" :to="compose('replyAll')" aria-label="Reply all" title="Reply all"><NavIcon name="reply-all" /></router-link>
-        <router-link class="btn-link icon-btn" data-action="forward" :to="compose('forward')" aria-label="Forward" title="Forward"><NavIcon name="forward" /></router-link>
-        <!-- Same order everywhere: an unavailable action leaves a gap, spam-only ones come last. -->
-        <button v-if="!inSpam" type="button" class="quiet icon-btn" data-action="archive" aria-label="Archive" title="Archive" @click="act({ archived: true }, true)"><NavIcon name="archive" /></button>
-        <span v-else class="icon-btn slot" aria-hidden="true"></span>
-        <button type="button" class="quiet icon-btn" data-action="trash" aria-label="Trash" title="Trash" @click="act({ trashed: true }, true)"><NavIcon name="trash" /></button>
-        <button type="button" class="quiet icon-btn" data-action="tags" aria-label="Tags" title="Tags" aria-haspopup="dialog" @click="tagging = true"><NavIcon name="tags" /></button>
-        <button v-if="spamTarget" type="button" class="quiet icon-btn" data-action="mark-spam" aria-label="Mark as spam" title="Mark as spam" @click="markOne(spamTarget)"><NavIcon name="spam" /></button>
-        <button v-if="inSpam" type="button" class="quiet icon-btn" data-action="not-spam" aria-label="Not spam" title="Not spam" @click="actNotSpam"><NavIcon name="not-spam" /></button>
-        <button v-if="inSpam" type="button" class="quiet icon-btn" data-action="allow" aria-label="Always allow" title="Always allow" @click="askAllow"><NavIcon name="allow" /></button>
-      </div>
-      <p v-if="unchecked" class="msg" data-note="unchecked">Not checked for spam</p>
-      <dialog v-if="confirming" ref="dialog" class="confirm" aria-labelledby="allow-q" @cancel.prevent="answerAllow(null)">
-        <p id="allow-q">Also move other mail from {{ senders.join(", ") }} out of Spam?</p>
-        <div class="actions">
-          <button type="button" data-action="allow-yes" @click="answerAllow(true)">Yes, move it</button>
-          <button type="button" data-action="allow-no" @click="answerAllow(false)">No, just this</button>
-          <button type="button" data-action="allow-cancel" @click="answerAllow(null)">Cancel</button>
-        </div>
-      </dialog>
-      <TagDialog v-if="tagging" :tags="tagList" :selected="threadTagIds" :sender="tagSender" :failed="actionError" @add="(t) => tag(t)" @remove="(t) => tag(undefined, t)" @close="tagging = false" />
-      <p v-if="actionError" role="alert" class="msg">That didn't work. Try again.</p>
-      <MessageCard
-        v-for="m in messages"
-        :key="m.id"
-        :meta="m"
-        :expanded="expanded.has(m.id)"
-        :loaded="loaded.get(m.id) ?? null"
-        :error="failed.has(m.id)"
-        :collapsible="threading && !singleMessage"
-        @toggle="toggle(m)"
-        @retry="ensure(m)"
-      />
-    </template>
+    <!-- Outside the part that scrolls, not sticky inside it: iPhones sometimes let sticky buttons scroll away. -->
+    <div v-if="status === 'ready'" class="toolbar" role="toolbar" aria-label="Conversation actions">
+      <router-link class="btn-link icon-btn primary" data-action="reply" :to="compose('reply')" aria-label="Reply" title="Reply"><NavIcon name="reply" /></router-link>
+      <router-link class="btn-link icon-btn" data-action="reply-all" :to="compose('replyAll')" aria-label="Reply all" title="Reply all"><NavIcon name="reply-all" /></router-link>
+      <router-link class="btn-link icon-btn" data-action="forward" :to="compose('forward')" aria-label="Forward" title="Forward"><NavIcon name="forward" /></router-link>
+      <!-- Same order everywhere: an unavailable action leaves a gap, spam-only ones come last. -->
+      <button v-if="!inSpam" type="button" class="quiet icon-btn" data-action="archive" aria-label="Archive" title="Archive" @click="act({ archived: true }, true)"><NavIcon name="archive" /></button>
+      <span v-else class="icon-btn slot" aria-hidden="true"></span>
+      <button type="button" class="quiet icon-btn" data-action="trash" aria-label="Trash" title="Trash" @click="act({ trashed: true }, true)"><NavIcon name="trash" /></button>
+      <button type="button" class="quiet icon-btn" data-action="tags" aria-label="Tags" title="Tags" aria-haspopup="dialog" @click="tagging = true"><NavIcon name="tags" /></button>
+      <button v-if="spamTarget" type="button" class="quiet icon-btn" data-action="mark-spam" aria-label="Mark as spam" title="Mark as spam" @click="markOne(spamTarget)"><NavIcon name="spam" /></button>
+      <button v-if="inSpam" type="button" class="quiet icon-btn" data-action="not-spam" aria-label="Not spam" title="Not spam" @click="actNotSpam"><NavIcon name="not-spam" /></button>
+      <button v-if="inSpam" type="button" class="quiet icon-btn" data-action="allow" aria-label="Always allow" title="Always allow" @click="askAllow"><NavIcon name="allow" /></button>
+    </div>
+    <div class="scroll">
+      <p v-if="status === 'error'" role="alert" class="msg">
+        Couldn't load this conversation. <button type="button" @click="open">Retry</button>
+      </p>
+      <p v-else-if="status === 'loading'" role="status" class="msg">Loading…</p>
+      <template v-else>
+        <h1 ref="heading" tabindex="-1">{{ subject }}</h1>
+        <ul v-if="threadTags.length" class="chips" aria-label="Tags">
+          <li v-for="t in threadTags" :key="t.id" class="chip">
+            {{ t.name }}
+            <button type="button" :aria-label="`Remove tag ${t.name}`" @click="removeChip(t.id)">&times;</button>
+          </li>
+        </ul>
+        <p v-if="unchecked" class="msg" data-note="unchecked">Not checked for spam</p>
+        <dialog v-if="confirming" ref="dialog" class="confirm" aria-labelledby="allow-q" @cancel.prevent="answerAllow(null)">
+          <p id="allow-q">Also move other mail from {{ senders.join(", ") }} out of Spam?</p>
+          <div class="actions">
+            <button type="button" data-action="allow-yes" @click="answerAllow(true)">Yes, move it</button>
+            <button type="button" data-action="allow-no" @click="answerAllow(false)">No, just this</button>
+            <button type="button" data-action="allow-cancel" @click="answerAllow(null)">Cancel</button>
+          </div>
+        </dialog>
+        <TagDialog v-if="tagging" :tags="tagList" :selected="threadTagIds" :sender="tagSender" :failed="actionError" @add="(t) => tag(t)" @remove="(t) => tag(undefined, t)" @close="tagging = false" />
+        <p v-if="actionError" role="alert" class="msg">That didn't work. Try again.</p>
+        <MessageCard
+          v-for="m in messages"
+          :key="m.id"
+          :meta="m"
+          :expanded="expanded.has(m.id)"
+          :loaded="loaded.get(m.id) ?? null"
+          :error="failed.has(m.id)"
+          :collapsible="threading && !singleMessage"
+          @toggle="toggle(m)"
+          @retry="ensure(m)"
+        />
+      </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.thread { padding-block: 0.75rem; inline-size: 100%; container: thread / inline-size; }
+/* Fills its pane. Only .scroll scrolls. */
+.thread { display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0; inline-size: 100%; container: thread / inline-size; }
+.scroll { flex: 1 1 0; min-block-size: 0; overflow-y: auto; overscroll-behavior: none; padding-block-end: 0.75rem; }
 /* Everything is inset except the messages, which run the full width of the pane. */
-.thread > :not(.card, dialog) { margin-inline: var(--space); }
-.back { justify-content: start; }
+.scroll > :not(.card, dialog) { margin-inline: var(--space); }
+.back { flex: none; align-self: start; justify-content: start; margin: 0.75rem var(--space) 0; }
 h1 { font-size: clamp(0.9rem, 0.8rem + 0.4vw, 1.15rem); line-height: 1.6; margin: 0.5rem 0 0.75rem; overflow-wrap: anywhere; }
 /* The heading is focused in code when a thread opens (so screen readers announce it), never by Tab.
    Browsers still treat that as :focus-visible after a key press, so don't draw a ring on it at all. */
 h1:focus, h1:focus-visible { outline: none; }
-/* Stays in view while the mail scrolls under it, so it's opaque and as wide as the pane. */
-.thread > .toolbar { position: sticky; inset-block-start: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; margin: 0 0 0.5rem; padding: 0.25rem var(--space); background: var(--bg); }
+.toolbar { flex: none; display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; padding: 0.25rem var(--space); }
 .chips { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: -0.25rem 0 0.75rem; padding: 0; }
 .chip { display: inline-flex; align-items: center; gap: 0.25rem; border: 1px solid currentColor; color: var(--accent-2); padding: 0 0.25rem 0 0.5rem; }
 /* Small remove button, full-size hit area. */
@@ -303,7 +307,7 @@ h1:focus, h1:focus-visible { outline: none; }
 @media (min-width: 900px) { .back.narrow-only { display: none; } }
 /* Phone: back floats bottom left, within thumb reach, and the page ends clear of it. */
 @media not (min-width: 900px) {
-  .thread { padding-block-end: calc(var(--target-size) + 1.5rem); }
+  .scroll { padding-block-end: calc(var(--target-size) + 1.5rem + var(--safe-bottom)); }
   .thread > .back { position: fixed; z-index: 1; inset: auto auto calc(0.75rem + var(--safe-bottom)) max(0.75rem, var(--safe-left)); margin: 0; justify-content: center; border-color: var(--edge); background: var(--surface); box-shadow: 4px 4px 0 var(--shadow); }
 }
 </style>
