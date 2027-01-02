@@ -23,6 +23,7 @@ export function topicsForWrite(method: string, path: string): (LiveTopic | "mail
   if (path.startsWith("/api/senders/")) return ["addresses"];
   if (path.startsWith("/api/images/")) return ["images"];
   if (path.startsWith("/api/spam/")) return ["spam"];
+  if (/^\/api\/agents\/[^/]+$/.test(path) && method === "DELETE") return ["account"];
   if (/^\/api\/settings\/(passkeys|sessions)\//.test(path)) return ["account"];
   if (/^\/api\/auth\/(enroll\/verify|login\/verify|logout)$/.test(path)) return ["account"];
   return [];

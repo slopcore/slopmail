@@ -37,6 +37,8 @@ describe("topicsForWrite", () => {
     expect(topicsForWrite("PUT", "/api/images/allow/a@b.c")).toEqual(["images"]);
     expect(topicsForWrite("DELETE", "/api/spam/allow/a@b.c")).toEqual(["spam"]);
     expect(topicsForWrite("DELETE", "/api/settings/sessions/abc")).toEqual(["account"]);
+    expect(topicsForWrite("DELETE", "/api/agents/a1")).toEqual(["account"]);
+    expect(topicsForWrite("POST", "/api/agents/approve")).toEqual([]);
     expect(topicsForWrite("POST", "/api/auth/login/verify")).toEqual(["account"]);
     expect(topicsForWrite("POST", "/api/auth/login/options")).toEqual([]);
     expect(topicsForWrite("POST", "/api/send")).toEqual([]);

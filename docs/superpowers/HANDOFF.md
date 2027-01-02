@@ -113,6 +113,14 @@ These are deferred items from the reviews. They're listed in git history and com
 - **Without that permission** the tab shows this install's own numbers: spam checks today (counted in `meta.ai_checks_day` at ingest) times an estimated 9 neurons, the D1 size (`meta.size_after`) and the summed mail sizes.
 - **Not yet verified live:** the GraphQL dataset and field names (`aiInferenceAdaptiveGroups.sum.totalNeurons`, `workersInvocationsAdaptive`, `d1AnalyticsAdaptiveGroups`, `durableObjectsInvocationsAdaptiveGroups`, `r2OperationsAdaptiveGroups`, `r2StorageAdaptiveGroups`) and the "Account Analytics Read" permission group name.
 
+## Agent connector (added 2027-01-02)
+
+- **What:** an MCP server at `https://<host>/mcp` so Claude and other agents can read, organize and send mail. Code: `packages/worker/src/agents/`, `routes/agents.ts`, web `AuthorizeView.vue` and `AgentsPanel.vue`, migration 0009.
+- **Protocol:** stateless JSON over Streamable HTTP, both the 2025 revisions (`initialize`) and 2026-07-28 (`server/discover`, version in `_meta`). Written by hand: no new dependency.
+- **Sign-in:** OAuth 2.1 with PKCE. Clients identify themselves with a metadata document URL or dynamic registration; neither stores anything (a registered client_id is its own signed record). Approval needs a session and a passkey. Access tokens last 1 h; refresh tokens rotate, last 90 days unused, and reuse after 60 s disconnects the agent.
+- **Checked** against `wrangler dev` with the official MCP TypeScript clients (1.32 and 2.6): sign-in, tool calls, refresh. **Not yet verified live:** connecting from claude.ai, ChatGPT or Claude Code to a real install, and sending through Resend from an agent.
+- **Updates:** over-the-air updates carry it, because `run_worker_first` comes from the release's `ota.json`. `OTA_SCHEMA` stays 1.
+
 ## App icon badge (added 2026-12-06)
 
 - **Count:** `GET /api/badge` → `{unread}`: unread inbound inbox mail (not archived/trashed), capped at 999, read via the partial index `messages_unread_inbox` (migration 0002). `/api/notifications/latest` also returns `unread`, so a push costs no extra request.

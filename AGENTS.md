@@ -74,6 +74,12 @@ See `docs/supply-chain.md`. In short: `.npmrc` sets `min-release-age=7`, `save-e
   checks they match). Older installs then tell the user to run the CLI instead of updating in place.
 - D1 migrations live in `packages/worker/migrations/` and are applied by both the CLI and OTA updates.
 
+## Agent connector (`packages/worker/src/agents`)
+
+- An MCP server at `/mcp` with its own OAuth sign-in (`/oauth/*`, `/.well-known/*`); the owner approves agents at `/authorize` in the web app. Agents' tokens work only on `/mcp`, and web sessions never do.
+- Tools call slopmail's own API routes in-process (`agentApi()` in `src/api/app.ts`), so behaviour stays the same as the web app's. Don't add settings, auth, update or empty-trash routes there.
+- Paths the Worker must answer before the web assets are in `run_worker_first`, in both `packages/cli/src/deploy-settings.json` and `packages/worker/wrangler.jsonc`.
+
 ## Web app conventions (`packages/web`)
 
 - Colours are CSS tokens in `src/styles/tokens.css` using `light-dark()`. Don't hard-code colours; the

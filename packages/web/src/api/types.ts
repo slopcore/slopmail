@@ -308,3 +308,33 @@ export interface DomainReport {
   checkedAt: number;
   checks: DomainCheck[];
 }
+
+export type AgentScope = "mail.read" | "mail.organize" | "mail.send";
+
+/** An AI agent the owner let into the mailbox. */
+export interface Agent {
+  id: string;
+  name: string;
+  /** Where it was approved from: a host name, or "this computer". */
+  host: string;
+  scopes: AgentScope[];
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
+export interface AgentsPage {
+  /** The connector's address, to paste into an agent. */
+  url: string;
+  agents: Agent[];
+}
+
+/** An agent asking for access, for the approval screen. */
+export interface AgentRequest {
+  name: string;
+  /** Set when the name came from this host rather than from the agent's own say-so. */
+  verifiedHost: string | null;
+  host: string;
+  scopes: AgentScope[];
+  sendingEnabled: boolean;
+  declineUrl: string;
+}

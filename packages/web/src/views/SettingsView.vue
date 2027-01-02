@@ -26,6 +26,7 @@ import SpamKnowledge from "../components/SpamKnowledge.vue";
 import AddressesView from "./AddressesView.vue";
 import TagsView from "./TagsView.vue";
 import UpdatePanel from "../components/UpdatePanel.vue";
+import AgentsPanel from "../components/AgentsPanel.vue";
 import UsagePanel from "../components/UsagePanel.vue";
 import DomainPanel from "../components/DomainPanel.vue";
 import { badgeSupported, refreshBadge } from "../push/badge";
@@ -56,7 +57,10 @@ const groups: { label: string; sections: { id: string; label: string; hint: stri
   },
   {
     label: "Security",
-    sections: [{ id: "account", label: "Account", hint: "Passkeys, signed-in devices, sign out", icon: "account" }],
+    sections: [
+      { id: "account", label: "Account", hint: "Passkeys, signed-in devices, sign out", icon: "account" },
+      { id: "agents", label: "Agents", hint: "AI agents that can use your mail", icon: "agents" },
+    ],
   },
   {
     label: "This install",
@@ -520,6 +524,7 @@ async function togglePush() {
         <SpamKnowledge v-if="section === 'spam'" @allowed="reloadAllowed" />
       </div>
       <!-- Mounted only when opened: each looks things up when shown. -->
+      <AgentsPanel v-if="section === 'agents'" data-section="agents" />
       <DomainPanel v-if="section === 'domain'" data-section="domain" />
       <UsagePanel v-if="section === 'usage'" data-section="usage" />
       <div v-show="section === 'updates'" data-section="updates">

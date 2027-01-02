@@ -76,6 +76,14 @@ slopmail is designed to run comfortably on free tiers for personal use:
 - **Credentials are not stored on disk.** Your Cloudflare and Resend API tokens are kept in memory for the duration of the CLI session and scrubbed from error messages. If you turn on updates from the web app (below), a separate token limited to Workers Scripts · Edit is stored as a secret in your Worker.
 - **Passkey authentication.** Mailbox access uses WebAuthn passkeys with no passwords to leak.
 
+## AI agents
+
+Claude and other agents that support remote MCP servers can read, organize and send your mail. In the web app, open **Settings → Agents**, copy the address (`https://<your mail host>/mcp`) and add it in the agent as a custom connector. The agent sends you to slopmail, where you tick what it may do and approve it with your passkey. Disconnect it on the same page at any time; an agent unused for 90 days is disconnected by itself.
+
+- **What it can do:** read and search mail, mark it read, tag, archive, mark as spam, move to trash, and send plain-text mail. It can't empty the trash, see attachments' contents, or reach your passkeys, sessions or other settings.
+- **Where your mail goes:** whatever an agent reads is sent to the company that runs it, under its own privacy terms.
+- **Be careful with sending:** an email can contain text written to trick an agent. slopmail tells agents to ignore it, but can't guarantee they will. Leave **Send** unticked, or have the agent ask you before every send.
+
 ## App icon badge
 
 Once the web app is installed, its icon shows how many unread messages are in your inbox: in Chrome and Edge on Windows, macOS, ChromeOS and Linux, in Safari web apps on macOS, and on iPhone and iPad Home Screen apps (iOS 16.4 or later, with notifications turned on). On Android the launcher's dot follows slopmail's notifications, which are cleared as you read the mail.

@@ -1,3 +1,4 @@
+import { agentCleanupStmts } from "../agents/store";
 import type { Env } from "../env";
 import { bumpMailboxRevStmt } from "../api/rev";
 import { notifyHub } from "../live/hub";
@@ -154,6 +155,7 @@ export async function purge(env: Env, now: number, batch = 50, maxD1Calls = 40):
       env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM enroll_tokens WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)").bind(now, now - DAY),
+      ...agentCleanupStmts(env.DB, now),
     ]);
     d1++;
   } catch (e) {
