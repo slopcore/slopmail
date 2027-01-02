@@ -317,7 +317,7 @@ describe("SettingsView", () => {
     expect(visible(w, nav)).toBe(true);
     expect(visible(w, ".content")).toBe(false);
     expect(w.findAll(`${nav} h2`).map((g) => g.text())).toEqual(["Mail", "Security", "This install"]);
-    expect(w.findAll(`${nav} a .title`).map((a) => a.text())).toEqual(["General", "Addresses", "Tags", "Spam", "Account", "Domain", "Usage", "Updates"]);
+    expect(w.findAll(`${nav} a .title`).map((a) => a.text())).toEqual(["General", "Addresses", "Tags", "Spam", "Account", "Agents", "Domain", "Usage", "Updates"]);
     expect(w.get(`${nav} a`).text()).toContain("Theme, threads, images, notifications");
     await w.get(`${nav} a[href="/settings#spam"]`).trigger("click", { button: 0 });
     await flushPromises();

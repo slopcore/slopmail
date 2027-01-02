@@ -17,7 +17,7 @@ void router.isReady().finally(() => {
 
 <template>
   <template v-if="ready">
-    <router-view v-if="route.meta.public" />
+    <router-view v-if="route.meta.public || route.meta.bare" />
     <AppShell v-else><router-view /></AppShell>
   </template>
 </template>

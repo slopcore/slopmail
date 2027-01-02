@@ -3,6 +3,7 @@ import { ApiError } from "./api/client";
 import { getMe } from "./session";
 import MailboxView from "./views/MailboxView.vue";
 import OutboxView from "./views/OutboxView.vue";
+import AuthorizeView from "./views/AuthorizeView.vue";
 import ComposeView from "./views/ComposeView.vue";
 import EnrollView from "./views/EnrollView.vue";
 import LoginView from "./views/LoginView.vue";
@@ -13,6 +14,8 @@ import ThreadView from "./views/ThreadView.vue";
 export const routes: RouteRecordRaw[] = [
   { path: "/login", component: LoginView, meta: { public: true } },
   { path: "/enroll", component: EnrollView, meta: { public: true } },
+  // An agent asking for access: needs a session, but not the app around it.
+  { path: "/authorize", component: AuthorizeView, meta: { bare: true } },
   { path: "/", redirect: "/view/inbox" },
   {
     path: "/view/:view",

@@ -18,8 +18,29 @@ import { usageRoutes } from "./routes/usage";
 import { domainRoutes } from "./routes/domain";
 import { readThreading } from "./badge";
 import { liveTopics } from "../live/topics";
+import { agentRoutes } from "./routes/agents";
+import { mcpRoutes } from "../agents/mcp";
+import { oauthRoutes } from "../agents/oauth";
 
 export type AppEnv = { Bindings: Env; Variables: { sessionId?: string } };
+
+/**
+ * The mail API as agents reach it: the same routes and live updates as the web app's, without the session check.
+ * Only the agent connector calls it, in-process, after checking the agent's token and what it may do.
+ */
+function agentApi(): Hono<AppEnv> {
+  const app = new Hono<AppEnv>();
+  app.use("/api/*", liveTopics);
+  app.route("/api/addresses", addressRoutes);
+  app.route("/api/spam", spamRoutes);
+  app.route("/api/senders", senderRoutes);
+  app.route("/api", mailboxRoutes);
+  app.route("/api", searchRoutes);
+  app.route("/api", sendRoutes);
+  app.route("/api", pushRoutes);
+  app.notFound((c) => c.json({ error: "not_found" }, 404));
+  return app;
+}
 
 export function buildApp(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
@@ -64,10 +85,14 @@ export function buildApp(): Hono<AppEnv> {
   app.route("/api/spam", spamRoutes);
   app.route("/api/images", imageRoutes);
   app.route("/api/senders", senderRoutes);
+  app.route("/api/agents", agentRoutes);
   app.route("/api", mailboxRoutes);
   app.route("/api", searchRoutes);
   app.route("/api", sendRoutes);
   app.route("/api", pushRoutes);
+  // The agent connector. These paths are outside /api, so neither the session nor the CSRF check covers them.
+  app.route("/", oauthRoutes);
+  app.route("/", mcpRoutes(agentApi()));
   app.notFound((c) => (c.req.path.startsWith("/api/") ? c.json({ error: "not_found" }, 404) : c.text("Not Found", 404)));
   app.onError((err, c) => {
     if (err instanceof HTTPException) return err.getResponse();

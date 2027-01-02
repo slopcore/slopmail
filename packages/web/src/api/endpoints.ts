@@ -3,6 +3,9 @@ import type { PasskeyProof } from "../auth/passkey";
 import { clearSession } from "../session";
 import { syncNow } from "../mail/sync";
 import type {
+  AgentRequest,
+  AgentScope,
+  AgentsPage,
   AddressRuleInput,
   DomainReport,
   AllowedSender,
@@ -36,6 +39,14 @@ const q = (params: Record<string, string | undefined>): string => {
   const s = sp.toString();
   return s ? `?${s}` : "";
 };
+
+/** Agents connected through the MCP connector. */
+export const agents = () => api<AgentsPage>("/api/agents");
+export const removeAgent = (id: string) => api<{ ok: true }>(`/api/agents/${encodeURIComponent(id)}`, { method: "DELETE" });
+/** `query` is the query string the agent opened /authorize with. */
+export const agentRequest = (query: string) => api<AgentRequest>(`/api/agents/request?${query}`);
+export const approveAgent = (query: string, scopes: AgentScope[], proof: PasskeyProof) =>
+  api<{ redirect: string }>("/api/agents/approve", { method: "POST", json: { ...proof, query, scopes } });
 
 export const me = () => api<Me>("/api/me");
 

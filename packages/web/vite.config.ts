@@ -45,5 +45,13 @@ export default defineConfig({
     cssTarget: ["chrome123", "edge123", "firefox120", "safari17.5"],
   },
   // ws: /api/live is a WebSocket.
-  server: { proxy: { "/api": { target: "http://localhost:8787", ws: true } } },
+  server: {
+    proxy: {
+      "/api": { target: "http://localhost:8787", ws: true },
+      // The agent connector lives beside the API (packages/worker/src/agents).
+      "/mcp": "http://localhost:8787",
+      "/oauth": "http://localhost:8787",
+      "/.well-known": "http://localhost:8787",
+    },
+  },
 });
